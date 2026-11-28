@@ -6,15 +6,15 @@ import { CookieSettingsButton } from '@/components/compliance/cookie-consent-ban
 
 export function CivicFooter() {
   return (
-    <footer className="border-t border-[#E5DFD5] bg-[#F5F2EB] text-[#1C1917] mt-auto">
+    <footer className="border-t border-[#E5DFD5] bg-[#F3EFE8] text-[#1C1917] mt-auto">
       <div className="civic-container py-12 md:py-16">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 lg:gap-12">
           <div className="space-y-4 md:col-span-1">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-md bg-[#1A3B2B] text-white flex items-center justify-center">
-                <Landmark className="h-4 w-4" />
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1A3B2B] to-[#12291E] text-white flex items-center justify-center shadow-xs">
+                <Landmark className="h-4 w-4 text-[#9DD4AE]" />
               </div>
-              <span className="font-bold text-base tracking-tight text-[#1C1917]">
+              <span className="font-display font-bold text-lg tracking-tight text-[#1C1917]">
                 {SITE_CONFIG.portalName}
               </span>
             </div>

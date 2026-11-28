@@ -13,10 +13,10 @@ export default function TrackPage() {
     <div className="py-10 md:py-16">
       <div className="civic-container max-w-3xl space-y-8">
         <div className="border-b border-[#E5DFD5] pb-6">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#1A3B2B] block mb-1">
+          <span className="text-xs font-bold uppercase tracking-widest text-[#C85A32] block mb-1.5">
             Citizen Public Services
           </span>
-          <h1 className="text-3xl font-bold text-[#1C1917] tracking-tight">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1C1917] tracking-tight">
             Track Booking Request Status
           </h1>
           <p className="text-sm text-[#615B52] mt-1.5 leading-relaxed">

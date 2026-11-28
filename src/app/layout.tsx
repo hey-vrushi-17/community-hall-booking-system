@@ -4,10 +4,19 @@ import './globals.css';
 import { CivicHeader } from '@/components/layout/civic-header';
 import { CivicFooter } from '@/components/layout/civic-footer';
 import { CookieConsentBanner } from '@/components/compliance/cookie-consent-banner';
-import { Geist } from "next/font/google";
+import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  variable: '--font-sans',
+});
+
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  variable: '--font-display',
+  weight: ['500', '600', '700'],
+});
 
 export const metadata: Metadata = {
   title: 'CivicSpaces | Municipal Community Hall Booking & Management',
@@ -27,13 +36,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-type="place" className={cn("font-sans", geist.variable)}>
+    <html lang="en" data-type="place" className={cn("font-sans", plusJakarta.variable, fraunces.variable)}>
       <head>
         <meta name="page-type" content="place" />
         <meta name="site-kind" content="other" />
         <meta name="page-kind" content="place" />
       </head>
-      <body className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1917] selection:bg-[#EBF3EE] selection:text-[#1A3B2B]">
+      <body className="min-h-screen flex flex-col bg-[#FAF8F4] text-[#1C1917] selection:bg-[#1A3B2B]/15 selection:text-[#1A3B2B]">
         <Suspense>
           <CivicHeader />
         </Suspense>

@@ -30,7 +30,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           ref={ref}
           className={twMerge(
             clsx(
-              'w-full px-3.5 py-2.5 text-sm rounded-md bg-white border border-[#E5DFD5] text-[#1C1917] transition-colors focus:border-[#1A3B2B] focus:ring-1 focus:ring-[#1A3B2B] disabled:bg-[#F3EFE8] disabled:cursor-not-allowed',
+              'w-full px-3.5 py-2.5 text-sm rounded-lg bg-white border border-[#E5DFD5] text-[#1C1917] shadow-2xs transition-all focus:border-[#1A3B2B] focus:ring-2 focus:ring-[#1A3B2B]/15 disabled:bg-[#F3EFE8] disabled:cursor-not-allowed',
               error && 'border-[#D92D20] focus:border-[#D92D20] focus:ring-[#D92D20]',
               className
             )

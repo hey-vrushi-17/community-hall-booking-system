@@ -23,12 +23,12 @@ export default async function HallsPage() {
         <DataSourceIndicator />
 
         <div className="border-b border-[#E5DFD5] pb-8">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EBF3EE] text-[#1A3B2B] text-xs font-semibold mb-3">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF3EE] text-[#1A3B2B] text-xs font-semibold mb-3 border border-[#C3D9CB]">
             <Landmark className="w-3.5 h-3.5" />
             <span>Public Facility Directory</span>
           </div>
 
-          <h1 className="text-3xl md:text-4xl font-bold text-[#1C1917] tracking-tight mb-3">
+          <h1 className="font-display text-3xl md:text-4xl font-semibold text-[#1C1917] tracking-tight mb-3">
             Municipal Community Halls
           </h1>
 

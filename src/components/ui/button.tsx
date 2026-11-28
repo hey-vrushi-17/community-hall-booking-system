@@ -23,17 +23,17 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-medium rounded-md transition-colors duration-150 select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none';
+      'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-150 select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none';
 
     const variants = {
       primary:
-        'bg-[#1A3B2B] text-white hover:bg-[#132B20] active:bg-[#0E2017] shadow-xs',
+        'bg-[#1A3B2B] text-white hover:bg-[#132B20] active:bg-[#0E2017] shadow-xs hover:shadow-sm',
       secondary:
         'bg-[#F3EFE8] text-[#1C1917] hover:bg-[#EAE4DB] border border-[#E5DFD5] active:bg-[#DFD8CC]',
       accent:
-        'bg-[#C85A32] text-white hover:bg-[#AF4924] active:bg-[#973F1E] shadow-xs',
+        'bg-[#C85A32] text-white hover:bg-[#AF4924] active:bg-[#973F1E] shadow-xs hover:shadow-sm',
       outline:
-        'border border-[#CDC5B7] text-[#1C1917] hover:bg-[#F3EFE8] active:bg-[#EAE4DB]',
+        'border border-[#CDC5B7] bg-white/60 text-[#1C1917] hover:bg-[#F3EFE8] hover:border-[#B5AC9D] active:bg-[#EAE4DB]',
       ghost:
         'text-[#615B52] hover:text-[#1C1917] hover:bg-[#F3EFE8]',
       destructive:

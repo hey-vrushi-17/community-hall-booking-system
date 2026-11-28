@@ -20,29 +20,33 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
   };
 
   return (
-    <article className="civic-card civic-card-hover flex flex-col h-full overflow-hidden group">
-      <div className="relative aspect-16/10 w-full overflow-hidden bg-[#EAE4DB]">
+    <article className="civic-card relative flex flex-col h-full overflow-hidden group border border-[#E5DFD5] hover:border-[#1A3B2B]/35 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 rounded-2xl">
+      <div className="relative aspect-16/10 w-full overflow-hidden bg-[#EAE4DB] rounded-t-2xl">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={primaryImage.url}
           alt={primaryImage.alt || hall.name}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
+          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           loading="lazy"
         />
+        {/* Gradient overlay on hover */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0D1F14]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-          <Badge variant="default" className="bg-white/95 text-[#1C1917] backdrop-blur-xs font-semibold shadow-xs">
+          <Badge variant="default" className="bg-white/95 text-[#1C1917] backdrop-blur-sm font-semibold shadow-sm border-0">
             <Users className="w-3 h-3 mr-1 text-[#1A3B2B]" />
             Cap. {hall.capacity}
           </Badge>
           {hall.featured && (
-            <Badge variant="success" className="shadow-xs font-medium">
-              Featured Hall
+            <Badge variant="success" className="shadow-sm font-medium border-0">
+              ★ Featured
             </Badge>
           )}
         </div>
+        {/* Rate badge — always visible, pops on hover */}
         <div className="absolute bottom-3 right-3">
-          <span className="bg-[#18283E]/90 text-white text-xs px-2.5 py-1 rounded-md backdrop-blur-xs font-semibold shadow-xs">
-            ₹{hall.hourlyRate}/hr
+          <span className="bg-[#1A3B2B] text-[#9DD4AE] text-xs px-3 py-1.5 rounded-full backdrop-blur-sm font-bold shadow-md tracking-tight">
+            ₹{hall.hourlyRate}<span className="font-normal text-[#9DD4AE]/80">/hr</span>
           </span>
         </div>
       </div>
@@ -55,8 +59,8 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
           <span>{hall.neighborhood}</span>
         </div>
 
-        <h3 className="text-lg font-bold text-[#1C1917] tracking-tight group-hover:text-[#1A3B2B] transition-colors mb-2">
-          <Link href={`/halls/${hall.slug}`} className="focus:outline-none">
+        <h3 className="font-display text-lg font-semibold text-[#1C1917] tracking-tight group-hover:text-[#1A3B2B] transition-colors mb-2 leading-snug">
+          <Link href={`/halls/${hall.slug}`} className="focus:outline-none after:absolute after:inset-0">
             {hall.name}
           </Link>
         </h3>
@@ -102,8 +106,8 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
             <span>{hall.operatingHours.open} – {hall.operatingHours.close}</span>
           </div>
 
-          <Link href={dateContext ? `/halls/${hall.slug}?date=${dateContext.date}` : `/halls/${hall.slug}`}>
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs group-hover:bg-[#1A3B2B] group-hover:text-white group-hover:border-[#1A3B2B] transition-colors">
+          <Link href={dateContext ? `/halls/${hall.slug}?date=${dateContext.date}` : `/halls/${hall.slug}`} className="relative z-10">
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs group-hover:bg-[#1A3B2B] group-hover:text-white group-hover:border-[#1A3B2B] transition-all duration-200">
               <span>View Details</span>
               <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
             </Button>

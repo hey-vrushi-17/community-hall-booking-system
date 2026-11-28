@@ -9,9 +9,16 @@ import { useSupabaseUser } from '@/lib/supabase/use-user';
 
 export function CivicHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [scrolled, setScrolled] = React.useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const { user, isLoading, signOut, isConfigured } = useSupabaseUser();
+
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const navLinks = [
     { href: '/', label: 'Overview' },
@@ -30,21 +37,21 @@ export function CivicHeader() {
   const displayName = user?.profile.fullName || user?.email || 'Account';
 
   return (
-    <header className="border-b border-[#E5DFD5] bg-[#FBF9F5] sticky top-0 z-40">
+    <header className={`border-b sticky top-0 z-40 transition-all duration-200 ${scrolled ? 'border-[#E5DFD5] bg-[#FAF8F4]/92 backdrop-blur-md shadow-sm' : 'border-[#E5DFD5]/70 bg-[#FAF8F4]/95 backdrop-blur-xs'}`}>
       {/* Official Civic Banner */}
-      <div className="bg-[#18283E] text-white text-xs py-1.5 px-4">
+      <div className="bg-gradient-to-r from-[#18283E] via-[#193234] to-[#1A3B2B] text-white text-xs py-1.5 px-4">
         <div className="civic-container flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#C85A32]" />
-            <span className="font-medium tracking-wide">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#F4915A]" />
+            <span className="font-medium tracking-wide text-[11px] sm:text-xs">
               Official Municipal Facilities Portal — Public Community Venue Reservations
             </span>
           </div>
-          <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#CDC5B7]">
-            <Link href="/admin" className="text-white hover:underline font-semibold">
+          <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#D8D1C5]">
+            <Link href="/admin" className="text-white hover:text-[#9DD4AE] transition-colors font-semibold">
               Staff Portal
             </Link>
-            <span>•</span>
+            <span className="opacity-40">•</span>
             <span>Support: facilities@civic.example</span>
           </div>
         </div>
@@ -52,20 +59,20 @@ export function CivicHeader() {
 
       {/* Main Navigation Bar */}
       <div className="civic-container">
-        <div className="flex items-center justify-between h-18">
+        <div className="flex items-center justify-between h-16 sm:h-18">
           {/* Brand Identity */}
           <Link
             href="/"
             className="flex items-center gap-3 group focus-visible:ring-offset-2"
           >
-            <div className="w-10 h-10 rounded-md bg-[#1A3B2B] text-white flex items-center justify-center shadow-xs transition-colors group-hover:bg-[#132B20]">
-              <Landmark className="h-5 w-5" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1A3B2B] to-[#12291E] text-white flex items-center justify-center shadow-sm ring-1 ring-[#1A3B2B]/10 transition-transform duration-200 group-hover:scale-105">
+              <Landmark className="h-5 w-5 text-[#9DD4AE]" />
             </div>
             <div>
-              <span className="text-base font-bold text-[#1C1917] tracking-tight block leading-tight">
+              <span className="font-display text-lg font-bold text-[#1C1917] tracking-tight block leading-none">
                 CivicSpaces
               </span>
-              <span className="text-xs text-[#615B52] block font-normal">
+              <span className="text-[11px] text-[#615B52] block font-medium mt-0.5">
                 Community Hall Booking &amp; Management
               </span>
             </div>
@@ -169,7 +176,7 @@ export function CivicHeader() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[#E5DFD5] bg-[#FBF9F5] px-4 pt-3 pb-5 space-y-3">
+        <div className="md:hidden border-t border-[#E5DFD5] bg-[#FAF8F4] px-4 pt-3 pb-5 space-y-3 shadow-lg">
           <nav className="flex flex-col space-y-1">
             {navLinks.map((link) => (
               <Link
