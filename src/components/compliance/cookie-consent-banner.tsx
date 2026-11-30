@@ -32,20 +32,35 @@ export function CookieSettingsButton({ className = '' }: { className?: string })
   );
 }
 
+const LS_KEY = `${COOKIE_CONSENT_COOKIE_NAME}_ls`;
+
 function readConsentCookieRaw(): string | null {
   if (typeof document === 'undefined') return null;
+  // Try cookie first
   const match = document.cookie
     .split('; ')
     .find((row) => row.startsWith(`${COOKIE_CONSENT_COOKIE_NAME}=`));
-  return match ? match.split('=').slice(1).join('=') : null;
+  if (match) return match.split('=').slice(1).join('=');
+  // Fallback to localStorage
+  try {
+    return localStorage.getItem(LS_KEY);
+  } catch {
+    return null;
+  }
 }
 
 function parseConsentCookie(raw: string | null): CookiePreferences | null {
   if (!raw) return null;
+  // Try plain JSON first (server-set cookie via Next.js response.cookies.set)
   try {
-    return JSON.parse(decodeURIComponent(raw)) as CookiePreferences;
+    return JSON.parse(raw) as CookiePreferences;
   } catch {
-    return null;
+    // Fall back to URL-decoded JSON (client-set cookie with encodeURIComponent)
+    try {
+      return JSON.parse(decodeURIComponent(raw)) as CookiePreferences;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -118,9 +133,14 @@ export function CookieConsentBanner() {
     };
 
     try {
-      document.cookie = `${COOKIE_CONSENT_COOKIE_NAME}=${encodeURIComponent(
-        JSON.stringify(payload)
-      )}; path=/; max-age=15552000; SameSite=Lax`;
+      const encoded = encodeURIComponent(JSON.stringify(payload));
+      document.cookie = `${COOKIE_CONSENT_COOKIE_NAME}=${encoded}; path=/; max-age=15552000; SameSite=Lax`;
+      // Also persist to localStorage as a durable fallback (cookie may be blocked or expire)
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify(payload));
+      } catch {
+        // localStorage may be blocked in private browsing — ignore
+      }
       window.dispatchEvent(new CustomEvent(CONSENT_CHANGED_EVENT));
 
       await fetch('/api/privacy/consent', {

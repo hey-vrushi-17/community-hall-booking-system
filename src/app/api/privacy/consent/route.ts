@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
       preferences: prefs,
     });
 
-    response.cookies.set(COOKIE_CONSENT_COOKIE_NAME, encodeURIComponent(JSON.stringify(prefs)), {
+    response.cookies.set(COOKIE_CONSENT_COOKIE_NAME, JSON.stringify(prefs), {
       httpOnly: false,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
