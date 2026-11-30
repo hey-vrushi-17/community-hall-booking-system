@@ -89,13 +89,16 @@ export function CivicFooter() {
                 <Clock className="h-4 w-4 text-[#1A3B2B] shrink-0" />
                 <span>{SITE_CONFIG.supportHours}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-[#1A3B2B] shrink-0" />
-                <span>{SITE_CONFIG.supportPhone}</span>
+              <div className="flex items-start gap-2">
+                <Phone className="h-4 w-4 text-[#1A3B2B] shrink-0 mt-0.5" />
+                <span>
+                  <a href="tel:+918123624522" className="hover:text-[#1A3B2B] transition-colors block">+91 81236 24522</a>
+                  <a href="tel:+919880762623" className="hover:text-[#1A3B2B] transition-colors block">+91 98807 62623</a>
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-[#1A3B2B] shrink-0" />
-                <span>{SITE_CONFIG.supportEmail}</span>
+                <a href="mailto:vrushijain1008@gmail.com" className="hover:text-[#1A3B2B] transition-colors break-all">vrushijain1008@gmail.com</a>
               </div>
             </div>
           </div>

@@ -6,8 +6,8 @@
 
 @layer base {
   :root {
-    --civic-bg: #FAF8F4;
-    --civic-bg-subtle: #F3EFE8;
+    --civic-bg: #E0E7FF;
+    --civic-bg-subtle: #D5DFFA;
     --civic-card: #FFFFFF;
     --civic-border: #E5DFD5;
     --civic-border-strong: #CDC5B7;
@@ -39,9 +39,9 @@
     flex-direction: column;
     @apply text-foreground;
     background-image:
-      radial-gradient(circle at 12% 6%, rgba(26, 59, 43, 0.045) 0%, transparent 42%),
-      radial-gradient(circle at 88% 18%, rgba(200, 90, 50, 0.045) 0%, transparent 42%),
-      radial-gradient(circle at 50% 95%, rgba(229, 223, 213, 0.45) 0%, transparent 50%);
+      radial-gradient(circle at 12% 6%, rgba(99, 102, 241, 0.08) 0%, transparent 42%),
+      radial-gradient(circle at 88% 18%, rgba(200, 90, 50, 0.05) 0%, transparent 42%),
+      radial-gradient(circle at 50% 95%, rgba(165, 180, 252, 0.35) 0%, transparent 50%);
   }
 
   /* Accessible focus indicators */

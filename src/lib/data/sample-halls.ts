@@ -26,12 +26,12 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Babar Road NDMC Community Centre main indoor gathering hall',
         credit: 'Unsplash / Civic Venues',
       },
       {
-        url: 'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'Babar Road Community Centre event seating setup',
         credit: 'Unsplash / Event Architecture',
       },
@@ -74,7 +74,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'Stein Auditorium at India Habitat Centre conference and cultural seating',
         credit: 'Unsplash / Conference Architecture',
       },
@@ -115,7 +115,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/heritage-performing-theatre.jpg',
         alt: 'Ravindra Natya Mandir main auditorium stage lighting and tiered seating',
         credit: 'Unsplash / Arts Venue',
       },
@@ -156,7 +156,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/municipal-town-hall.jpg',
         alt: 'Bal Gandharva Rang Mandir spacious municipal auditorium in Pune',
         credit: 'Unsplash / Auditorium Architecture',
       },
@@ -196,7 +196,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'Seva Sadan Auditorium intimate community gathering space in Malleswaram',
         credit: 'Unsplash / Interior Architecture',
       },
@@ -236,7 +236,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'Chowdiah Memorial Hall grand concert auditorium interior',
         credit: 'Unsplash / Concert Halls',
       },
@@ -276,7 +276,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Teynampet Corporation Community Hall multi-purpose civic gathering room',
         credit: 'Unsplash / Civic Centers',
       },
@@ -316,7 +316,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'Sir P. Theagaraya Hall stage and auditorium in T. Nagar Chennai',
         credit: 'Unsplash / Auditorium Spaces',
       },
@@ -357,7 +357,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Ravindra Bharathi main cultural hall in Saifabad Hyderabad',
         credit: 'Unsplash / Cultural Landmarks',
       },
@@ -397,7 +397,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'Tagore Memorial Hall auditorium seating in Paldi Ahmedabad',
         credit: 'Unsplash / Modernist Venues',
       },
@@ -438,7 +438,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/heritage-performing-theatre.jpg',
         alt: 'Tagore Theatre Sector 18 Chandigarh auditorium stage',
         credit: 'Unsplash / Theatre Spaces',
       },
@@ -478,7 +478,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/municipal-town-hall.jpg',
         alt: 'Ernakulam Town Hall civic auditorium in Kochi',
         credit: 'Unsplash / Municipal Halls',
       },
@@ -518,7 +518,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/studio-arts-pavilion.jpg',
         alt: 'Ravindra Manch cultural complex grounds in Ram Niwas Garden Jaipur',
         credit: 'Unsplash / Cultural Venues',
       },
@@ -558,7 +558,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/studio-arts-pavilion.jpg',
         alt: 'Bharat Bhavan Abhirang Studio Hall intimate seating and workshop interior',
         credit: 'Unsplash / Studio Spaces',
       },
@@ -598,7 +598,7 @@ export const SAMPLE_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Kala Mandir Auditorium interior in Elgin Kolkata',
         credit: 'Unsplash / Performing Arts Venues',
       },

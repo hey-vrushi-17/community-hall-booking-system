@@ -37,19 +37,41 @@ export default async function HomePage() {
         <DataSourceIndicator />
       </div>
 
-      {/* 1. Asymmetric Architectural Hero Section */}
+      {/* 1. Neon Arcade 3D Hero Section */}
       <section className="civic-container">
-        <div className="bg-gradient-to-br from-[#13291E] via-[#1A3B2B] to-[#18283E] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden shadow-xl ring-1 ring-black/10">
-          {/* Decorative radial glows & subtle architectural grid */}
-          <div className="absolute inset-0 pointer-events-none select-none">
-            <div className="absolute -top-28 -right-20 w-[26rem] h-[26rem] rounded-full bg-[#C85A32]/20 blur-3xl" />
-            <div className="absolute -bottom-32 -left-20 w-96 h-96 rounded-full bg-[#4F8A6B]/20 blur-3xl" />
+        <div
+          className="bg-[#090418] bg-linear-to-br from-[#090418] via-[#150936] to-[#0A142E] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden border-2 border-[#00F0FF]/45 shadow-[0_24px_60px_rgba(8,3,20,0.55),0_0_40px_rgba(0,240,255,0.22),0_0_70px_rgba(255,43,214,0.18),inset_0_0_36px_rgba(124,58,237,0.25)]"
+          style={{
+            background: 'linear-gradient(135deg, #090418 0%, #150936 52%, #0A142E 100%)',
+          }}
+        >
+          {/* Neon Arcade 3D Perspective Grid, Horizon Glow & Scanlines */}
+          <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+            {/* Ambient Neon Glows */}
+            <div className="absolute -top-24 -right-16 w-[28rem] h-[28rem] rounded-full bg-[#FF2BD6]/25 blur-3xl" />
+            <div className="absolute -top-20 left-1/4 w-80 h-80 rounded-full bg-[#00F0FF]/18 blur-3xl" />
+            <div className="absolute -bottom-24 -left-16 w-96 h-96 rounded-full bg-[#7C3AED]/30 blur-3xl" />
+
+            {/* 3D Perspective Arcade Grid Floor */}
             <div
-              className="absolute inset-0 opacity-[0.04]"
+              className="absolute inset-x-[-20%] bottom-[-35%] h-[78%] opacity-45"
+              style={{
+                transform: 'perspective(480px) rotateX(64deg)',
+                transformOrigin: 'bottom center',
+                backgroundImage:
+                  'linear-gradient(to right, rgba(0, 240, 255, 0.55) 1.5px, transparent 1.5px), linear-gradient(to bottom, rgba(255, 43, 214, 0.55) 1.5px, transparent 1.5px)',
+                backgroundSize: '44px 44px',
+                maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 15%, rgba(0,0,0,0) 95%)',
+                WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 15%, rgba(0,0,0,0) 95%)',
+              }}
+            />
+
+            {/* Subtle CRT Scanlines */}
+            <div
+              className="absolute inset-0 opacity-30"
               style={{
                 backgroundImage:
-                  'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
-                backgroundSize: '40px 40px',
+                  'repeating-linear-gradient(0deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 3px)',
               }}
             />
           </div>
@@ -57,29 +79,31 @@ export default async function HomePage() {
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
             {/* Left Copy & CTAs */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 text-[#F5F2EB] text-xs font-medium border border-white/15 backdrop-blur-sm">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#F4915A]" />
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#140A30]/85 text-[#00F0FF] text-xs font-semibold tracking-wide border border-[#00F0FF]/50 shadow-[0_0_16px_rgba(0,240,255,0.3)] backdrop-blur-sm">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#FF2BD6]" />
                 <span>{SITE_CONFIG.divisionName} • Public Booking Portal</span>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-[3.25rem] font-semibold tracking-tight text-white leading-[1.12]">
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[3.25rem] font-bold tracking-tight text-white leading-[1.12] drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
                 Community Venues for{' '}
-                <span className="text-[#9DD4AE] italic font-medium">Gatherings, Meetings</span>{' '}
+                <span className="bg-gradient-to-r from-[#00F0FF] via-[#FF2BD6] to-[#FFE600] bg-clip-text text-transparent italic font-bold drop-shadow-[0_0_18px_rgba(255,43,214,0.55)]">
+                  Gatherings, Meetings
+                </span>{' '}
                 &amp; Celebrations
               </h1>
 
-              <p className="text-sm sm:text-base text-[#D0E0D6] leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-base text-[#D6CCFF] leading-relaxed max-w-xl">
                 Explore public halls and multipurpose centers across our civic districts.
                 Check live schedule availability, view transparent rental policies, and submit
                 booking requests directly online.
               </p>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
                 <Link href="/halls">
                   <Button
                     variant="accent"
                     size="lg"
-                    className="w-full sm:w-auto gap-2 text-sm font-semibold shadow-lg shadow-[#C85A32]/30 hover:shadow-xl hover:shadow-[#C85A32]/40 transition-all"
+                    className="w-full sm:w-auto gap-2 text-sm font-bold bg-gradient-to-r from-[#FF2BD6] to-[#7C3AED] hover:from-[#FF4AE0] hover:to-[#8B5CF6] text-white border border-[#FF99EE]/60 shadow-[0_5px_0_#4C1D95,0_0_24px_rgba(255,43,214,0.5)] hover:shadow-[0_5px_0_#4C1D95,0_0_32px_rgba(255,43,214,0.75)] active:translate-y-1 active:shadow-[0_1px_0_#4C1D95] transition-all"
                   >
                     <span>Browse Community Halls</span>
                     <ArrowRight className="w-4 h-4" />
@@ -89,7 +113,7 @@ export default async function HomePage() {
                   <Button
                     variant="outline"
                     size="lg"
-                    className="w-full sm:w-auto text-sm text-white border-white/25 bg-white/8 hover:bg-white/15 backdrop-blur-sm active:bg-white/20 transition-all"
+                    className="w-full sm:w-auto text-sm font-semibold text-[#00F0FF] border-[#00F0FF]/60 bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 hover:text-white shadow-[0_0_16px_rgba(0,240,255,0.22)] backdrop-blur-sm transition-all"
                   >
                     Request a Booking
                   </Button>
@@ -98,7 +122,7 @@ export default async function HomePage() {
                   <Button
                     variant="ghost"
                     size="lg"
-                    className="w-full sm:w-auto text-sm text-[#D0E0D6] hover:text-white hover:bg-white/10"
+                    className="w-full sm:w-auto text-sm text-[#C4B5FD] hover:text-[#00F0FF] hover:bg-white/10"
                   >
                     Track Request
                   </Button>
@@ -106,49 +130,49 @@ export default async function HomePage() {
               </div>
             </div>
 
-            {/* Right Spotlight Card */}
+            {/* Right 3D Neon Spotlight Card */}
             <div className="lg:col-span-5">
               {spotlightHall ? (
                 <Link
                   href={`/halls/${spotlightHall.slug}`}
-                  className="block group rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md overflow-hidden shadow-2xl hover:border-white/30 transition-all duration-300"
+                  className="block group rounded-2xl bg-[#120A2C]/80 border border-[#00F0FF]/45 backdrop-blur-md overflow-hidden shadow-[0_22px_50px_rgba(0,0,0,0.65),0_0_28px_rgba(0,240,255,0.22)] hover:border-[#FF2BD6]/80 hover:shadow-[0_24px_55px_rgba(0,0,0,0.75),0_0_36px_rgba(255,43,214,0.35)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)] hover:lg:[transform:perspective(1000px)_rotateY(0deg)_rotateX(0deg)] transition-all duration-500"
                 >
-                  <div className="relative aspect-16/10 overflow-hidden bg-[#13291E]">
+                  <div className="relative aspect-16/10 overflow-hidden bg-[#0B061D]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={
                         spotlightHall.images[0]?.url ||
-                        'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80'
+                        '/images/halls/community-banquet-hall.jpg'
                       }
                       alt={spotlightHall.name}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0E1F16]/90 via-[#0E1F16]/20 to-transparent" />
-                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1A3B2B]/85 text-[#9DD4AE] text-[11px] font-semibold backdrop-blur-sm border border-white/10">
-                      <Sparkles className="w-3 h-3" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#09041A]/95 via-[#120729]/30 to-transparent" />
+                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#09041A]/85 text-[#00F0FF] text-[11px] font-semibold backdrop-blur-sm border border-[#00F0FF]/50 shadow-[0_0_12px_rgba(0,240,255,0.35)]">
+                      <Sparkles className="w-3 h-3 text-[#FF2BD6]" />
                       <span>Spotlight Venue</span>
                     </div>
-                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white/95 text-[#1C1917] text-xs font-bold shadow-sm">
+                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#FFE600] text-[#09041A] text-xs font-extrabold shadow-[0_0_14px_rgba(255,230,0,0.45)]">
                       ₹{spotlightHall.hourlyRate}/hr
                     </div>
                   </div>
                   <div className="p-5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[#B7CEC0]">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#C4B5FD]">
                       <span className="inline-flex items-center gap-1 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#F4915A] shrink-0" />
+                        <MapPin className="w-3.5 h-3.5 text-[#FF2BD6] shrink-0" />
                         {spotlightHall.neighborhood}
                       </span>
                       <span className="inline-flex items-center gap-1 shrink-0 font-medium text-white">
-                        <Users className="w-3.5 h-3.5 text-[#9DD4AE]" />
+                        <Users className="w-3.5 h-3.5 text-[#00F0FF]" />
                         Up to {spotlightHall.capacity}
                       </span>
                     </div>
-                    <h2 className="font-display text-lg font-semibold text-white group-hover:text-[#9DD4AE] transition-colors leading-snug">
+                    <h2 className="font-display text-lg font-semibold text-white group-hover:text-[#00F0FF] transition-colors leading-snug">
                       {spotlightHall.name}
                     </h2>
-                    <div className="flex items-center justify-between pt-1 text-xs text-[#9DD4AE] font-medium">
+                    <div className="flex items-center justify-between pt-1 text-xs text-[#00F0FF] font-medium">
                       <span className="inline-flex items-center gap-1.5">
-                        <CalendarCheck className="w-3.5 h-3.5" />
+                        <CalendarCheck className="w-3.5 h-3.5 text-[#FF2BD6]" />
                         Live schedule available
                       </span>
                       <span className="inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
@@ -158,14 +182,14 @@ export default async function HomePage() {
                   </div>
                 </Link>
               ) : (
-                <div className="rounded-2xl bg-white/8 border border-white/15 backdrop-blur-md p-6 space-y-4">
-                  <div className="w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center text-[#9DD4AE]">
+                <div className="rounded-2xl bg-[#120A2C]/80 border border-[#00F0FF]/40 backdrop-blur-md p-6 space-y-4 shadow-[0_0_28px_rgba(0,240,255,0.2)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)]">
+                  <div className="w-11 h-11 rounded-xl bg-[#00F0FF]/15 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF]">
                     <Landmark className="w-6 h-6" />
                   </div>
                   <h2 className="font-display text-xl font-semibold text-white">
                     Equitable Public Access
                   </h2>
-                  <p className="text-xs text-[#D0E0D6] leading-relaxed">
+                  <p className="text-xs text-[#D6CCFF] leading-relaxed">
                     All municipal halls follow transparent hourly rates, conflict-checked scheduling, and clear civic review timelines.
                   </p>
                 </div>
@@ -173,8 +197,8 @@ export default async function HomePage() {
             </div>
           </div>
 
-          {/* Civic Trust Stat Strip */}
-          <div className="mt-10 pt-8 border-t border-white/12 grid grid-cols-2 md:grid-cols-4 gap-6 relative z-10">
+          {/* Neon Arcade Stat Strip */}
+          <div className="mt-10 pt-8 border-t border-[#00F0FF]/25 grid grid-cols-2 md:grid-cols-4 gap-6 relative z-10">
             {[
               {
                 value: dbError ? 'Setup Needed' : `${allHalls.length} Venues`,
@@ -188,10 +212,10 @@ export default async function HomePage() {
               { value: '2 Business Days', label: 'Standard Review Turnaround' },
             ].map(({ value, label }) => (
               <div key={label} className="group">
-                <span className="block font-display text-2xl font-semibold text-white group-hover:text-[#9DD4AE] transition-colors duration-200">
+                <span className="block font-display text-2xl font-semibold text-white group-hover:text-[#00F0FF] group-hover:drop-shadow-[0_0_10px_rgba(0,240,255,0.65)] transition-all duration-200">
                   {value}
                 </span>
-                <span className="text-xs text-[#9ABAA7] leading-snug">{label}</span>
+                <span className="text-xs text-[#B8A9E8] leading-snug">{label}</span>
               </div>
             ))}
           </div>
@@ -376,12 +400,14 @@ export default async function HomePage() {
                   <strong>Office:</strong> {SITE_CONFIG.supportOffice}
                 </span>
               </div>
-              <div className="flex items-center gap-3">
-                <div className="w-7 h-7 rounded-md bg-[#EBF3EE] flex items-center justify-center shrink-0">
+              <div className="flex items-start gap-3">
+                <div className="w-7 h-7 rounded-md bg-[#EBF3EE] flex items-center justify-center shrink-0 mt-0.5">
                   <Phone className="w-3.5 h-3.5 text-[#1A3B2B]" />
                 </div>
                 <span>
-                  <strong>Phone:</strong> {SITE_CONFIG.supportPhone}
+                  <strong>Phone:</strong>{' '}
+                  <a href="tel:+918123624522" className="hover:text-[#1A3B2B] transition-colors block">+91 81236 24522</a>
+                  <a href="tel:+919880762623" className="hover:text-[#1A3B2B] transition-colors block">+91 98807 62623</a>
                 </span>
               </div>
               <div className="flex items-center gap-3">
@@ -389,7 +415,8 @@ export default async function HomePage() {
                   <Mail className="w-3.5 h-3.5 text-[#1A3B2B]" />
                 </div>
                 <span>
-                  <strong>Email:</strong> {SITE_CONFIG.supportEmail}
+                  <strong>Email:</strong>{' '}
+                  <a href="mailto:vrushijain1008@gmail.com" className="hover:text-[#1A3B2B] transition-colors break-all">vrushijain1008@gmail.com</a>
                 </span>
               </div>
               <div className="flex items-center gap-3">

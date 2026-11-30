@@ -42,7 +42,7 @@ export default function RootLayout({
         <meta name="site-kind" content="other" />
         <meta name="page-kind" content="place" />
       </head>
-      <body className="min-h-screen flex flex-col bg-[#FAF8F4] text-[#1C1917] selection:bg-[#1A3B2B]/15 selection:text-[#1A3B2B]">
+      <body className="min-h-screen flex flex-col bg-[#E0E7FF] text-[#1C1917] selection:bg-[#1A3B2B]/15 selection:text-[#1A3B2B]">
         <Suspense>
           <CivicHeader />
         </Suspense>

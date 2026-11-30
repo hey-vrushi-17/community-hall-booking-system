@@ -39,16 +39,16 @@ export function CivicHeader() {
   return (
     <header className={`border-b sticky top-0 z-40 transition-all duration-200 ${scrolled ? 'border-[#E5DFD5] bg-[#FAF8F4]/92 backdrop-blur-md shadow-sm' : 'border-[#E5DFD5]/70 bg-[#FAF8F4]/95 backdrop-blur-xs'}`}>
       {/* Official Civic Banner */}
-      <div className="bg-gradient-to-r from-[#18283E] via-[#193234] to-[#1A3B2B] text-white text-xs py-1.5 px-4">
+      <div className="bg-[#E0F2FE] text-[#18283E] border-b border-[#BAE6FD] text-xs py-1.5 px-4">
         <div className="civic-container flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#F4915A]" />
+            <ShieldCheck className="h-3.5 w-3.5 text-[#18283E]" />
             <span className="font-medium tracking-wide text-[11px] sm:text-xs">
               Official Municipal Facilities Portal — Public Community Venue Reservations
             </span>
           </div>
-          <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#D8D1C5]">
-            <Link href="/admin" className="text-white hover:text-[#9DD4AE] transition-colors font-semibold">
+          <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#18283E]/80">
+            <Link href="/admin" className="text-[#18283E] hover:underline transition-colors font-semibold">
               Staff Portal
             </Link>
             <span className="opacity-40">•</span>
