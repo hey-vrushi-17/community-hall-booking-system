@@ -40,9 +40,9 @@ export default async function HomePage() {
       {/* 1. Neon Arcade 3D Hero Section */}
       <section className="civic-container">
         <div
-          className="bg-[#090418] bg-linear-to-br from-[#090418] via-[#150936] to-[#0A142E] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden border-2 border-[#00F0FF]/45 shadow-[0_24px_60px_rgba(8,3,20,0.55),0_0_40px_rgba(0,240,255,0.22),0_0_70px_rgba(255,43,214,0.18),inset_0_0_36px_rgba(124,58,237,0.25)]"
+          className="bg-[#4caf50] bg-linear-to-br from-[#0d9488] via-[#38bdf8] to-[#e0f2fe] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden border-2 border-[#00F0FF]/45 shadow-[0_24px_60px_rgba(8,3,20,0.55),0_0_40px_rgba(0,240,255,0.22),0_0_70px_rgba(255,43,214,0.18),inset_0_0_36px_rgba(124,58,237,0.25)]"
           style={{
-            background: 'linear-gradient(135deg, #090418 0%, #150936 52%, #0A142E 100%)',
+            background: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 52%, #93c5fd 100%)',
           }}
         >
           {/* Neon Arcade 3D Perspective Grid, Horizon Glow & Scanlines */}
@@ -135,7 +135,7 @@ export default async function HomePage() {
               {spotlightHall ? (
                 <Link
                   href={`/halls/${spotlightHall.slug}`}
-                  className="block group rounded-2xl bg-[#120A2C]/80 border border-[#00F0FF]/45 backdrop-blur-md overflow-hidden shadow-[0_22px_50px_rgba(0,0,0,0.65),0_0_28px_rgba(0,240,255,0.22)] hover:border-[#FF2BD6]/80 hover:shadow-[0_24px_55px_rgba(0,0,0,0.75),0_0_36px_rgba(255,43,214,0.35)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)] hover:lg:[transform:perspective(1000px)_rotateY(0deg)_rotateX(0deg)] transition-all duration-500"
+                  className="block group rounded-2xl bg-[#7BDCB5]/80 border border-[#00F0FF]/45 backdrop-blur-md overflow-hidden shadow-[0_22px_50px_rgba(0,0,0,0.65),0_0_28px_rgba(0,240,255,0.22)] hover:border-[#FF2BD6]/80 hover:shadow-[0_24px_55px_rgba(0,0,0,0.75),0_0_36px_rgba(255,43,214,0.35)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)] hover:lg:[transform:perspective(1000px)_rotateY(0deg)_rotateX(0deg)] transition-all duration-500"
                 >
                   <div className="relative aspect-16/10 overflow-hidden bg-[#0B061D]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -182,7 +182,7 @@ export default async function HomePage() {
                   </div>
                 </Link>
               ) : (
-                <div className="rounded-2xl bg-[#120A2C]/80 border border-[#00F0FF]/40 backdrop-blur-md p-6 space-y-4 shadow-[0_0_28px_rgba(0,240,255,0.2)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)]">
+                <div className="rounded-2xl bg-[#7BDCB5]/80 border border-[#00F0FF]/40 backdrop-blur-md p-6 space-y-4 shadow-[0_0_28px_rgba(0,240,255,0.2)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)]">
                   <div className="w-11 h-11 rounded-xl bg-[#00F0FF]/15 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF]">
                     <Landmark className="w-6 h-6" />
                   </div>
