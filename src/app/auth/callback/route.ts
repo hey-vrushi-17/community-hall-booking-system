@@ -27,6 +27,11 @@ function resolveRedirectOrigin(request: NextRequest, fallbackOrigin: string): st
   return fallbackOrigin;
 }
 
+function appendWelcomeParam(path: string): string {
+  const separator = path.includes('?') ? '&' : '?';
+  return `${path}${separator}welcome=1`;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
@@ -50,7 +55,7 @@ export async function GET(request: NextRequest) {
       if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (!error) {
-          return NextResponse.redirect(`${redirectOrigin}${safeNext}`);
+          return NextResponse.redirect(`${redirectOrigin}${appendWelcomeParam(safeNext)}`);
         }
       } else if (tokenHash && type) {
         const { error } = await supabase.auth.verifyOtp({
@@ -58,7 +63,7 @@ export async function GET(request: NextRequest) {
           token_hash: tokenHash,
         });
         if (!error) {
-          return NextResponse.redirect(`${redirectOrigin}${safeNext}`);
+          return NextResponse.redirect(`${redirectOrigin}${appendWelcomeParam(safeNext)}`);
         }
       }
     }

@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { getAllHallsSafe } from '@/lib/services/hall-service';
 import { HallCard } from '@/components/halls/hall-card';
+import { DistrictSearchBar } from '@/components/halls/district-search-bar';
+import { getDistrictOptions } from '@/lib/utils/districts';
 import { Button } from '@/components/ui/button';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
 import { SITE_CONFIG } from '@/lib/config/site-config';
@@ -30,6 +32,7 @@ export default async function HomePage() {
   const minCapacity = capacities.length > 0 ? Math.min(...capacities) : 0;
   const maxCapacity = capacities.length > 0 ? Math.max(...capacities) : 0;
   const uniqueCities = new Set(allHalls.map((h) => h.neighborhood)).size;
+  const districtOptions = getDistrictOptions(allHalls);
 
   return (
     <div className="space-y-16 md:space-y-24 py-8 md:py-12">
@@ -37,41 +40,38 @@ export default async function HomePage() {
         <DataSourceIndicator />
       </div>
 
-      {/* 1. Neon Arcade 3D Hero Section */}
+      {/* 1. Civic Emerald & Warm Gold Hero Section */}
       <section className="civic-container">
         <div
-          className="bg-[#4caf50] bg-linear-to-br from-[#0d9488] via-[#38bdf8] to-[#e0f2fe] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden border-2 border-[#00F0FF]/45 shadow-[0_24px_60px_rgba(8,3,20,0.55),0_0_40px_rgba(0,240,255,0.22),0_0_70px_rgba(255,43,214,0.18),inset_0_0_36px_rgba(124,58,237,0.25)]"
-          style={{
-            background: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 52%, #93c5fd 100%)',
-          }}
+          className="bg-linear-to-br from-[#132B20] via-[#1A3B2B] to-[#26533D] text-white rounded-3xl p-7 sm:p-11 lg:p-14 relative overflow-hidden border border-[#F59E0B]/30 shadow-[0_24px_60px_rgba(15,36,26,0.42),0_0_40px_rgba(245,158,11,0.12),inset_0_0_36px_rgba(52,211,153,0.08)]"
         >
-          {/* Neon Arcade 3D Perspective Grid, Horizon Glow & Scanlines */}
+          {/* Ambient Emerald & Gold Glows, Perspective Grid & Subtle Texture */}
           <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-            {/* Ambient Neon Glows */}
-            <div className="absolute -top-24 -right-16 w-[28rem] h-[28rem] rounded-full bg-[#FF2BD6]/25 blur-3xl" />
-            <div className="absolute -top-20 left-1/4 w-80 h-80 rounded-full bg-[#00F0FF]/18 blur-3xl" />
-            <div className="absolute -bottom-24 -left-16 w-96 h-96 rounded-full bg-[#7C3AED]/30 blur-3xl" />
+            {/* Ambient Glows */}
+            <div className="absolute -top-24 -right-16 w-[28rem] h-[28rem] rounded-full bg-[#F59E0B]/18 blur-3xl" />
+            <div className="absolute -top-20 left-1/4 w-80 h-80 rounded-full bg-[#34D399]/15 blur-3xl" />
+            <div className="absolute -bottom-24 -left-16 w-96 h-96 rounded-full bg-[#C85A32]/20 blur-3xl" />
 
-            {/* 3D Perspective Arcade Grid Floor */}
+            {/* 3D Perspective Grid Floor */}
             <div
-              className="absolute inset-x-[-20%] bottom-[-35%] h-[78%] opacity-45"
+              className="absolute inset-x-[-20%] bottom-[-35%] h-[78%] opacity-35"
               style={{
                 transform: 'perspective(480px) rotateX(64deg)',
                 transformOrigin: 'bottom center',
                 backgroundImage:
-                  'linear-gradient(to right, rgba(0, 240, 255, 0.55) 1.5px, transparent 1.5px), linear-gradient(to bottom, rgba(255, 43, 214, 0.55) 1.5px, transparent 1.5px)',
+                  'linear-gradient(to right, rgba(245, 158, 11, 0.35) 1.5px, transparent 1.5px), linear-gradient(to bottom, rgba(52, 211, 153, 0.3) 1.5px, transparent 1.5px)',
                 backgroundSize: '44px 44px',
                 maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 15%, rgba(0,0,0,0) 95%)',
                 WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 15%, rgba(0,0,0,0) 95%)',
               }}
             />
 
-            {/* Subtle CRT Scanlines */}
+            {/* Subtle Texture Lines */}
             <div
-              className="absolute inset-0 opacity-30"
+              className="absolute inset-0 opacity-20"
               style={{
                 backgroundImage:
-                  'repeating-linear-gradient(0deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 3px)',
+                  'repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px)',
               }}
             />
           </div>
@@ -79,20 +79,20 @@ export default async function HomePage() {
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
             {/* Left Copy & CTAs */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#140A30]/85 text-[#00F0FF] text-xs font-semibold tracking-wide border border-[#00F0FF]/50 shadow-[0_0_16px_rgba(0,240,255,0.3)] backdrop-blur-sm">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#FF2BD6]" />
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0F241A]/80 text-[#FDE68A] text-xs font-semibold tracking-wide border border-[#F59E0B]/40 shadow-[0_0_16px_rgba(245,158,11,0.18)] backdrop-blur-sm">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#F59E0B]" />
                 <span>{SITE_CONFIG.divisionName} • Public Booking Portal</span>
               </div>
 
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-[3.25rem] font-bold tracking-tight text-white leading-[1.12] drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[3.25rem] font-bold tracking-tight text-white leading-[1.12] drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)]">
                 Community Venues for{' '}
-                <span className="bg-gradient-to-r from-[#00F0FF] via-[#FF2BD6] to-[#FFE600] bg-clip-text text-transparent italic font-bold drop-shadow-[0_0_18px_rgba(255,43,214,0.55)]">
+                <span className="bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#FB923C] bg-clip-text text-transparent italic font-bold drop-shadow-[0_2px_16px_rgba(245,158,11,0.3)]">
                   Gatherings, Meetings
                 </span>{' '}
                 &amp; Celebrations
               </h1>
 
-              <p className="text-sm sm:text-base text-[#D6CCFF] leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-base text-[#D1E7DC] leading-relaxed max-w-xl">
                 Explore public halls and multipurpose centers across our civic districts.
                 Check live schedule availability, view transparent rental policies, and submit
                 booking requests directly online.
@@ -103,7 +103,7 @@ export default async function HomePage() {
                   <Button
                     variant="accent"
                     size="lg"
-                    className="w-full sm:w-auto gap-2 text-sm font-bold bg-gradient-to-r from-[#FF2BD6] to-[#7C3AED] hover:from-[#FF4AE0] hover:to-[#8B5CF6] text-white border border-[#FF99EE]/60 shadow-[0_5px_0_#4C1D95,0_0_24px_rgba(255,43,214,0.5)] hover:shadow-[0_5px_0_#4C1D95,0_0_32px_rgba(255,43,214,0.75)] active:translate-y-1 active:shadow-[0_1px_0_#4C1D95] transition-all"
+                    className="w-full sm:w-auto gap-2 text-sm font-bold bg-gradient-to-r from-[#C85A32] to-[#D97706] hover:from-[#D8663C] hover:to-[#F59E0B] text-white border border-[#FDE68A]/45 shadow-[0_4px_0_#7C2D12,0_8px_24px_rgba(200,90,50,0.4)] hover:shadow-[0_4px_0_#7C2D12,0_10px_28px_rgba(245,158,11,0.5)] active:translate-y-1 active:shadow-[0_1px_0_#7C2D12] transition-all"
                   >
                     <span>Browse Community Halls</span>
                     <ArrowRight className="w-4 h-4" />
@@ -113,7 +113,7 @@ export default async function HomePage() {
                   <Button
                     variant="outline"
                     size="lg"
-                    className="w-full sm:w-auto text-sm font-semibold text-[#00F0FF] border-[#00F0FF]/60 bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 hover:text-white shadow-[0_0_16px_rgba(0,240,255,0.22)] backdrop-blur-sm transition-all"
+                    className="w-full sm:w-auto text-sm font-semibold text-[#FDE68A] border-[#F59E0B]/50 bg-[#F59E0B]/10 hover:bg-[#F59E0B]/20 hover:text-white shadow-[0_0_16px_rgba(245,158,11,0.15)] backdrop-blur-sm transition-all"
                   >
                     Request a Booking
                   </Button>
@@ -122,7 +122,7 @@ export default async function HomePage() {
                   <Button
                     variant="ghost"
                     size="lg"
-                    className="w-full sm:w-auto text-sm text-[#C4B5FD] hover:text-[#00F0FF] hover:bg-white/10"
+                    className="w-full sm:w-auto text-sm text-[#D1E7DC] hover:text-[#FDE68A] hover:bg-white/10"
                   >
                     Track Request
                   </Button>
@@ -130,14 +130,14 @@ export default async function HomePage() {
               </div>
             </div>
 
-            {/* Right 3D Neon Spotlight Card */}
+            {/* Right 3D Spotlight Card */}
             <div className="lg:col-span-5">
               {spotlightHall ? (
                 <Link
                   href={`/halls/${spotlightHall.slug}`}
-                  className="block group rounded-2xl bg-[#7BDCB5]/80 border border-[#00F0FF]/45 backdrop-blur-md overflow-hidden shadow-[0_22px_50px_rgba(0,0,0,0.65),0_0_28px_rgba(0,240,255,0.22)] hover:border-[#FF2BD6]/80 hover:shadow-[0_24px_55px_rgba(0,0,0,0.75),0_0_36px_rgba(255,43,214,0.35)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)] hover:lg:[transform:perspective(1000px)_rotateY(0deg)_rotateX(0deg)] transition-all duration-500"
+                  className="block group rounded-2xl bg-[#0F241A]/85 border border-[#F59E0B]/35 backdrop-blur-md overflow-hidden shadow-[0_22px_50px_rgba(7,20,14,0.55),0_0_28px_rgba(245,158,11,0.12)] hover:border-[#F59E0B]/70 hover:shadow-[0_24px_55px_rgba(7,20,14,0.65),0_0_36px_rgba(245,158,11,0.25)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)] hover:lg:[transform:perspective(1000px)_rotateY(0deg)_rotateX(0deg)] transition-all duration-500"
                 >
-                  <div className="relative aspect-16/10 overflow-hidden bg-[#0B061D]">
+                  <div className="relative aspect-16/10 overflow-hidden bg-[#0F241A]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={
@@ -147,32 +147,32 @@ export default async function HomePage() {
                       alt={spotlightHall.name}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#09041A]/95 via-[#120729]/30 to-transparent" />
-                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#09041A]/85 text-[#00F0FF] text-[11px] font-semibold backdrop-blur-sm border border-[#00F0FF]/50 shadow-[0_0_12px_rgba(0,240,255,0.35)]">
-                      <Sparkles className="w-3 h-3 text-[#FF2BD6]" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0B1C14]/95 via-[#132B20]/30 to-transparent" />
+                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F241A]/85 text-[#FDE68A] text-[11px] font-semibold backdrop-blur-sm border border-[#F59E0B]/45 shadow-[0_0_12px_rgba(245,158,11,0.25)]">
+                      <Sparkles className="w-3 h-3 text-[#F59E0B]" />
                       <span>Spotlight Venue</span>
                     </div>
-                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#FFE600] text-[#09041A] text-xs font-extrabold shadow-[0_0_14px_rgba(255,230,0,0.45)]">
+                    <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#F59E0B] text-[#132B20] text-xs font-extrabold shadow-[0_0_14px_rgba(245,158,11,0.4)]">
                       ₹{spotlightHall.hourlyRate}/hr
                     </div>
                   </div>
                   <div className="p-5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[#C4B5FD]">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#A7D3BE]">
                       <span className="inline-flex items-center gap-1 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#FF2BD6] shrink-0" />
+                        <MapPin className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
                         {spotlightHall.neighborhood}
                       </span>
                       <span className="inline-flex items-center gap-1 shrink-0 font-medium text-white">
-                        <Users className="w-3.5 h-3.5 text-[#00F0FF]" />
+                        <Users className="w-3.5 h-3.5 text-[#34D399]" />
                         Up to {spotlightHall.capacity}
                       </span>
                     </div>
-                    <h2 className="font-display text-lg font-semibold text-white group-hover:text-[#00F0FF] transition-colors leading-snug">
+                    <h2 className="font-display text-lg font-semibold text-white group-hover:text-[#FDE68A] transition-colors leading-snug">
                       {spotlightHall.name}
                     </h2>
-                    <div className="flex items-center justify-between pt-1 text-xs text-[#00F0FF] font-medium">
+                    <div className="flex items-center justify-between pt-1 text-xs text-[#FDE68A] font-medium">
                       <span className="inline-flex items-center gap-1.5">
-                        <CalendarCheck className="w-3.5 h-3.5 text-[#FF2BD6]" />
+                        <CalendarCheck className="w-3.5 h-3.5 text-[#F59E0B]" />
                         Live schedule available
                       </span>
                       <span className="inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
@@ -182,14 +182,14 @@ export default async function HomePage() {
                   </div>
                 </Link>
               ) : (
-                <div className="rounded-2xl bg-[#7BDCB5]/80 border border-[#00F0FF]/40 backdrop-blur-md p-6 space-y-4 shadow-[0_0_28px_rgba(0,240,255,0.2)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)]">
-                  <div className="w-11 h-11 rounded-xl bg-[#00F0FF]/15 border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF]">
+                <div className="rounded-2xl bg-[#0F241A]/85 border border-[#F59E0B]/35 backdrop-blur-md p-6 space-y-4 shadow-[0_0_28px_rgba(245,158,11,0.12)] lg:[transform:perspective(1000px)_rotateY(-6deg)_rotateX(2deg)]">
+                  <div className="w-11 h-11 rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/40 flex items-center justify-center text-[#FDE68A]">
                     <Landmark className="w-6 h-6" />
                   </div>
                   <h2 className="font-display text-xl font-semibold text-white">
                     Equitable Public Access
                   </h2>
-                  <p className="text-xs text-[#D6CCFF] leading-relaxed">
+                  <p className="text-xs text-[#D1E7DC] leading-relaxed">
                     All municipal halls follow transparent hourly rates, conflict-checked scheduling, and clear civic review timelines.
                   </p>
                 </div>
@@ -197,8 +197,8 @@ export default async function HomePage() {
             </div>
           </div>
 
-          {/* Neon Arcade Stat Strip */}
-          <div className="mt-10 pt-8 border-t border-[#00F0FF]/25 grid grid-cols-2 md:grid-cols-4 gap-6 relative z-10">
+          {/* Civic Stat Strip */}
+          <div className="mt-10 pt-8 border-t border-[#34D399]/20 grid grid-cols-2 md:grid-cols-4 gap-6 relative z-10">
             {[
               {
                 value: dbError ? 'Setup Needed' : `${allHalls.length} Venues`,
@@ -212,15 +212,20 @@ export default async function HomePage() {
               { value: '2 Business Days', label: 'Standard Review Turnaround' },
             ].map(({ value, label }) => (
               <div key={label} className="group">
-                <span className="block font-display text-2xl font-semibold text-white group-hover:text-[#00F0FF] group-hover:drop-shadow-[0_0_10px_rgba(0,240,255,0.65)] transition-all duration-200">
+                <span className="block font-display text-2xl font-semibold text-white group-hover:text-[#FDE68A] group-hover:drop-shadow-[0_0_10px_rgba(245,158,11,0.45)] transition-all duration-200">
                   {value}
                 </span>
-                <span className="text-xs text-[#B8A9E8] leading-snug">{label}</span>
+                <span className="text-xs text-[#A7D3BE] leading-snug">{label}</span>
               </div>
             ))}
           </div>
         </div>
       </section>
+
+      {/* Search by District */}
+      {!dbError && allHalls.length > 0 && (
+        <DistrictSearchBar districts={districtOptions} totalVenues={allHalls.length} />
+      )}
 
       {/* 2. Featured Community Halls */}
       <section className="civic-container space-y-8">

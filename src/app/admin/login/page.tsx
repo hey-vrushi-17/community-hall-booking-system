@@ -1,6 +1,10 @@
 import { Metadata } from 'next';
-import { redirect } from 'next/navigation';
-import { getAdminSession, isDemoAdminEnabled } from '@/lib/auth/admin-auth';
+import { notFound, redirect } from 'next/navigation';
+import {
+  getAdminSession,
+  isDemoAdminEnabled,
+  isStaffDeviceUnlocked,
+} from '@/lib/auth/admin-auth';
 import { AdminLoginClient } from './admin-login-client';
 
 export const metadata: Metadata = {
@@ -11,6 +15,10 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminLoginPage() {
+  if (!(await isStaffDeviceUnlocked())) {
+    notFound();
+  }
+
   const session = await getAdminSession();
   if (session.isAuthenticated) {
     redirect('/admin');

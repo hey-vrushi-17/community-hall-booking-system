@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import './globals.css';
 import { CivicHeader } from '@/components/layout/civic-header';
 import { CivicFooter } from '@/components/layout/civic-footer';
+import { StaffPortalLink } from '@/components/layout/staff-portal-link';
 import { CookieConsentBanner } from '@/components/compliance/cookie-consent-banner';
 import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,16 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen flex flex-col bg-[#E0E7FF] text-[#1C1917] selection:bg-[#1A3B2B]/15 selection:text-[#1A3B2B]">
         <Suspense>
-          <CivicHeader />
+          <CivicHeader
+            staffPortalSlot={
+              <Suspense fallback={null}>
+                <StaffPortalLink
+                  className="text-white hover:text-[#9DD4AE] transition-colors font-semibold"
+                  withSeparator
+                />
+              </Suspense>
+            }
+          />
         </Suspense>
         <main className="flex-1">{children}</main>
         <CivicFooter />

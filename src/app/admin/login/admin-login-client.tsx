@@ -82,7 +82,7 @@ export function AdminLoginClient({ demoEnabled }: AdminLoginClientProps) {
             Facilities Administration Sign In
           </h1>
           <p className="text-xs text-[#615B52]">
-            Restricted to authorized Staff and Administrator accounts.
+            Restricted to authorized Administrator account only.
           </p>
         </div>
 
@@ -95,7 +95,7 @@ export function AdminLoginClient({ demoEnabled }: AdminLoginClientProps) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="admin-email" className="block text-xs font-semibold text-[#1C1917] mb-1">
-              Staff Email Address
+              Administrator Email Address
             </label>
             <input
               id="admin-email"
@@ -103,7 +103,7 @@ export function AdminLoginClient({ demoEnabled }: AdminLoginClientProps) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@civic.example"
+              placeholder="Enter administrator email"
               className="w-full text-xs px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B]"
             />
           </div>

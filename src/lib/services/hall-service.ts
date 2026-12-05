@@ -3,6 +3,7 @@ import { SAMPLE_HALLS } from '@/lib/data/sample-halls';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import { createPublicClient, getTrustedServerClient } from '@/lib/supabase/server';
 import { mapHallFromDb, DatabaseHallRow } from '@/lib/supabase/types';
+import { matchesDistrictFilter } from '@/lib/utils/districts';
 
 export class DatabaseSetupError extends Error {
   public readonly code: string;
@@ -112,6 +113,8 @@ function filterHallsInMemory(halls: Hall[], filters?: HallFilters): Hall[] {
         hall.description.toLowerCase().includes(q) ||
         hall.location.toLowerCase().includes(q) ||
         hall.neighborhood.toLowerCase().includes(q) ||
+        hall.address.toLowerCase().includes(q) ||
+        matchesDistrictFilter(hall, q) ||
         hall.amenities.some((a) => a.toLowerCase().includes(q))
     );
   }

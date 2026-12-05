@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Landmark, Mail, Phone, MapPin, Clock } from 'lucide-react';
 import { SITE_CONFIG } from '@/lib/config/site-config';
 import { CookieSettingsButton } from '@/components/compliance/cookie-consent-banner';
+import { StaffPortalLink } from '@/components/layout/staff-portal-link';
 
 export function CivicFooter() {
   return (
@@ -131,9 +132,9 @@ export function CivicFooter() {
               Privacy Center
             </Link>
             <CookieSettingsButton />
-            <Link href="/admin" className="hover:text-[#1A3B2B] transition-colors">
-              Staff Portal
-            </Link>
+            <React.Suspense fallback={null}>
+              <StaffPortalLink className="hover:text-[#1A3B2B] transition-colors" />
+            </React.Suspense>
           </div>
         </div>
       </div>

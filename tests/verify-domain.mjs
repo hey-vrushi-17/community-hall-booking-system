@@ -17,6 +17,7 @@ import {
   archiveHall,
 } from '../src/lib/services/hall-service';
 import { SAMPLE_HALLS } from '../src/lib/data/sample-halls';
+import { getDistrictOptions, matchesDistrictFilter } from '../src/lib/utils/districts';
 import { zonedLocalToUtcIso } from '../src/lib/utils/timezone';
 import { validateBookingBusinessRules } from '../src/lib/validation/booking-schema';
 import { complianceStore } from '../src/lib/services/compliance-store';
@@ -43,7 +44,23 @@ async function runVerification() {
   }
 
   // 1. Verify Sample Community Halls catalog
-  assert(SAMPLE_HALLS.length === 15, 'Should have 15 community halls in development sample catalog');
+  assert(SAMPLE_HALLS.length === 110, 'Should have 110 community halls in development sample catalog (including 97 Karnataka halls)');
+  assert(
+    SAMPLE_HALLS.filter((h) => h.address.includes('Karnataka')).length === 97,
+    'Catalog should include 97 Karnataka community halls across districts'
+  );
+  const districtOptions = getDistrictOptions(SAMPLE_HALLS);
+  const karnatakaOptions = districtOptions.filter((d) => d.isKarnataka);
+  assert(
+    karnatakaOptions.length >= 30 && karnatakaOptions.every((d) => d.count >= 2),
+    'Every Karnataka district/city option should have at least 2 halls'
+  );
+  assert(
+    SAMPLE_HALLS.filter((h) => matchesDistrictFilter(h, 'Dakshina Kannada')).length === 3 &&
+      SAMPLE_HALLS.filter((h) => matchesDistrictFilter(h, 'Kodagu')).length === 3 &&
+      SAMPLE_HALLS.filter((h) => matchesDistrictFilter(h, 'Vijayanagara')).length === 3,
+    'Search by district matches official Karnataka district aliases (Dakshina Kannada, Kodagu, Vijayanagara)'
+  );
   const babarRoad = SAMPLE_HALLS.find((h) => h.id === 'hall-ndmc-babar-01');
   assert(
     babarRoad && babarRoad.capacity === 225 && babarRoad.address.includes('110001'),

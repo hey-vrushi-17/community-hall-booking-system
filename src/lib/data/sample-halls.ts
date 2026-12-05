@@ -1,4 +1,5 @@
 import { Hall } from '@/types';
+import { KARNATAKA_HALLS } from './karnataka-halls';
 
 export const SAMPLE_HALLS: Hall[] = [
   {
@@ -614,4 +615,5 @@ export const SAMPLE_HALLS: Hall[] = [
       days: 'Monday through Sunday',
     },
   },
+  ...KARNATAKA_HALLS,
 ];

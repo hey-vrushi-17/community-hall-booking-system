@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { createClient } from '@/lib/supabase/client';
 import { SITE_CONFIG } from '@/lib/config/site-config';
+import { WelcomeOverlay } from './welcome-animation';
 
 export type AuthMode = 'signin' | 'signup' | 'recovery';
 
@@ -86,6 +87,10 @@ export function CitizenAuthCard({
   const [authError, setAuthError] = React.useState<string | null>(() =>
     getInitialAuthError(authErrorParam)
   );
+  const [welcomeState, setWelcomeState] = React.useState<{
+    userName?: string | null;
+    subtitle?: string;
+  } | null>(null);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -93,13 +98,17 @@ export function CitizenAuthCard({
     setAuthMessage(null);
   };
 
-  const handleCompleteAuth = async () => {
+  const finishAuthNavigation = React.useCallback(async () => {
     if (onAuthenticated) {
       await onAuthenticated();
     } else {
       router.push(safeRedirect);
       router.refresh();
     }
+  }, [onAuthenticated, router, safeRedirect]);
+
+  const handleCompleteAuth = (userName?: string | null, subtitle?: string) => {
+    setWelcomeState({ userName, subtitle });
   };
 
   const handleGoogleSignIn = async () => {
@@ -184,15 +193,19 @@ export function CitizenAuthCard({
       }
 
       if (mode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: authEmail.trim(),
           password: authPassword,
         });
         if (error) {
           setAuthError(error.message);
         } else {
+          const displayName =
+            (data.user?.user_metadata?.full_name as string | undefined) ||
+            data.user?.email?.split('@')[0] ||
+            null;
           setAuthMessage('Signed in successfully.');
-          await handleCompleteAuth();
+          handleCompleteAuth(displayName, 'Welcome back! Taking you to your bookings…');
         }
         return;
       }
@@ -230,7 +243,10 @@ export function CitizenAuthCard({
         setAuthError(error.message);
       } else if (data.session) {
         setAuthMessage('Account created and signed in.');
-        await handleCompleteAuth();
+        handleCompleteAuth(
+          signupFullName.trim() || authEmail.trim().split('@')[0],
+          'Your citizen account is ready. Taking you to your dashboard…'
+        );
       } else {
         setAuthMessage(
           'Registration initiated! Check your email inbox and click the confirmation link to activate your account.'
@@ -246,7 +262,14 @@ export function CitizenAuthCard({
   const isBusy = isSubmitting || isGoogleLoading;
 
   return (
-    <div className="max-w-md mx-auto space-y-6">
+    <div className="max-w-md mx-auto space-y-6 animate-welcome-fade-up" style={{ animationDelay: '100ms' }}>
+      {welcomeState && (
+        <WelcomeOverlay
+          userName={welcomeState.userName}
+          subtitle={welcomeState.subtitle}
+          onComplete={finishAuthNavigation}
+        />
+      )}
       <div className="civic-card p-6 sm:p-8 bg-white border border-[#E5DFD5] space-y-5">
         {/* Mode Switcher Tabs (Sign In / Register) */}
         {mode !== 'recovery' && (

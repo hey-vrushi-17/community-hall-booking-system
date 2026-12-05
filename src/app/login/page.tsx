@@ -50,16 +50,16 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
       {/* ── Left brand panel (hidden on mobile) ── */}
       <div className="hidden lg:flex lg:w-5/12 xl:w-2/5 bg-[#1A3B2B] flex-col justify-between p-12 relative overflow-hidden">
         {/* Background texture blobs */}
-        <div className="absolute -top-20 -left-20 w-72 h-72 rounded-full bg-white/5 blur-3xl pointer-events-none" />
-        <div className="absolute bottom-10 right-[-60px] w-96 h-96 rounded-full bg-[#C85A32]/15 blur-3xl pointer-events-none" />
+        <div className="absolute -top-20 -left-20 w-72 h-72 rounded-full bg-white/5 blur-3xl pointer-events-none animate-welcome-float" />
+        <div className="absolute bottom-10 right-[-60px] w-96 h-96 rounded-full bg-[#C85A32]/15 blur-3xl pointer-events-none animate-welcome-float" style={{ animationDelay: '1.5s' }} />
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-5 pointer-events-none">
           <Landmark className="w-80 h-80 text-white" />
         </div>
 
         {/* Logo */}
-        <div className="relative z-10">
+        <div className="relative z-10 animate-welcome-fade-up">
           <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center group-hover:bg-white/15 transition-colors">
+            <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center group-hover:bg-white/15 transition-colors animate-welcome-pop">
               <Landmark className="w-5 h-5 text-white" />
             </div>
             <div>
@@ -73,7 +73,11 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
         {/* Centre copy */}
         <div className="relative z-10 space-y-6">
-          <div className="space-y-4">
+          <div className="space-y-4 animate-welcome-fade-up" style={{ animationDelay: '120ms' }}>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[#9DD4AE] text-xs font-semibold tracking-wide">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9DD4AE] animate-pulse" />
+              Welcome to CivicSpaces
+            </span>
             <h1 className="text-3xl xl:text-4xl font-bold text-white leading-tight tracking-tight">
               Book community<br />
               halls <span className="text-[#9DD4AE]">the easy way.</span>
@@ -89,8 +93,12 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
               'Live availability calendar',
               'Reference-code booking tracking',
               'Transparent 2-day review process',
-            ].map((point) => (
-              <li key={point} className="flex items-center gap-2.5 text-sm text-white/80">
+            ].map((point, index) => (
+              <li
+                key={point}
+                className="flex items-center gap-2.5 text-sm text-white/80 animate-welcome-fade-up"
+                style={{ animationDelay: `${220 + index * 90}ms` }}
+              >
                 <span className="w-5 h-5 rounded-full bg-[#9DD4AE]/20 border border-[#9DD4AE]/30 flex items-center justify-center shrink-0">
                   <svg className="w-3 h-3 text-[#9DD4AE]" fill="none" viewBox="0 0 12 12">
                     <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -122,7 +130,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
         <div className="w-full max-w-sm">
           {/* Heading above the card */}
-          <div className="mb-6 text-center lg:text-left">
+          <div className="mb-6 text-center lg:text-left animate-welcome-fade-up">
             <h2 className="text-2xl font-bold text-[#1C1917] tracking-tight">Welcome back</h2>
             <p className="text-sm text-[#615B52] mt-1">
               Sign in to manage your bookings.{' '}

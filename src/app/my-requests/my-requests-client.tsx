@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
 import { Modal } from '@/components/ui/modal';
 import { CitizenAuthCard } from '@/components/auth/citizen-auth-card';
+import { WelcomeOverlay } from '@/components/auth/welcome-animation';
 import { createClient } from '@/lib/supabase/client';
 import { DatabaseBookingRow, mapBookingFromDb } from '@/lib/supabase/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
@@ -53,6 +54,21 @@ export function MyRequestsClient() {
   const [isCancelling, setIsCancelling] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
   const [actionBanner, setActionBanner] = React.useState<string | null>(null);
+  const [showWelcome, setShowWelcome] = React.useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('welcome') === '1';
+  });
+
+  React.useEffect(() => {
+    if (!showWelcome || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('welcome') === '1') {
+      params.delete('welcome');
+      const qs = params.toString();
+      const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [showWelcome]);
 
   const tzLabel = getTimezoneLabel();
 
@@ -210,6 +226,14 @@ export function MyRequestsClient() {
   if (currentUser) {
     return (
       <div className="space-y-6">
+        {showWelcome && (
+          <WelcomeOverlay
+            userName={profile.fullName || currentUser.email.split('@')[0]}
+            subtitle="Welcome to CivicSpaces! Your bookings and profile are ready."
+            durationMs={2200}
+            onComplete={() => setShowWelcome(false)}
+          />
+        )}
         {actionBanner && (
           <Alert variant="success" className="text-xs">
             {actionBanner}

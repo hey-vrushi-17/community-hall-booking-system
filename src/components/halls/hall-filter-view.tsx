@@ -1,15 +1,18 @@
 'use client';
 
 import * as React from 'react';
-import { Search, RotateCcw, Building2, Check, Calendar, AlertCircle } from 'lucide-react';
+import { Search, RotateCcw, Building2, Check, Calendar, AlertCircle, MapPin } from 'lucide-react';
 import { Hall } from '@/types';
 import { HallCard } from './hall-card';
 import { Button } from '@/components/ui/button';
+import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
 
 export interface HallFilterViewProps {
   initialHalls: Hall[];
   availableAmenities: string[];
   availableNeighborhoods: string[];
+  initialDistrict?: string;
+  initialSearch?: string;
 }
 
 interface HallDateAvailability {
@@ -22,10 +25,34 @@ export function HallFilterView({
   initialHalls,
   availableAmenities,
   availableNeighborhoods,
+  initialDistrict = 'all',
+  initialSearch = '',
 }: HallFilterViewProps) {
-  const [search, setSearch] = React.useState('');
+  const districtOptions = React.useMemo(() => {
+    const opts = getDistrictOptions(initialHalls);
+    if (opts.length > 0) return opts;
+    return availableNeighborhoods.map((n) => ({
+      value: n,
+      label: getDistrictDisplayLabel(n),
+      count: 0,
+      isKarnataka: false,
+    }));
+  }, [initialHalls, availableNeighborhoods]);
+
+  const resolvedInitialDistrict = React.useMemo(() => {
+    const raw = initialDistrict?.trim();
+    if (!raw || raw.toLowerCase() === 'all') return 'all';
+    const exact = districtOptions.find(
+      (d) =>
+        d.value.toLowerCase() === raw.toLowerCase() ||
+        d.label.toLowerCase() === raw.toLowerCase()
+    );
+    return exact ? exact.value : raw;
+  }, [initialDistrict, districtOptions]);
+
+  const [search, setSearch] = React.useState(initialSearch);
   const [capacityRange, setCapacityRange] = React.useState<string>('all');
-  const [selectedNeighborhood, setSelectedNeighborhood] = React.useState<string>('all');
+  const [selectedNeighborhood, setSelectedNeighborhood] = React.useState<string>(resolvedInitialDistrict);
   const [selectedAmenities, setSelectedAmenities] = React.useState<string[]>([]);
   const [selectedDate, setSelectedDate] = React.useState<string>('');
   const [dateAvailability, setDateAvailability] = React.useState<
@@ -91,6 +118,20 @@ export function HallFilterView({
     setDateError(null);
   };
 
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams();
+    if (selectedNeighborhood && selectedNeighborhood !== 'all') {
+      params.set('district', selectedNeighborhood);
+    }
+    if (search.trim()) {
+      params.set('q', search.trim());
+    }
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    window.history.replaceState(null, '', nextUrl);
+  }, [selectedNeighborhood, search]);
+
   const filteredHalls = React.useMemo(() => {
     return initialHalls.filter((hall) => {
       if (search.trim()) {
@@ -98,10 +139,11 @@ export function HallFilterView({
         const matchesName = hall.name.toLowerCase().includes(q);
         const matchesDesc = hall.description.toLowerCase().includes(q);
         const matchesLoc = hall.location.toLowerCase().includes(q);
-        const matchesNeigh = hall.neighborhood.toLowerCase().includes(q);
+        const matchesAddress = hall.address.toLowerCase().includes(q);
+        const matchesDistrict = matchesDistrictFilter(hall, q);
         const matchesAmenity = hall.amenities.some((a) => a.toLowerCase().includes(q));
 
-        if (!matchesName && !matchesDesc && !matchesLoc && !matchesNeigh && !matchesAmenity) {
+        if (!matchesName && !matchesDesc && !matchesLoc && !matchesAddress && !matchesDistrict && !matchesAmenity) {
           return false;
         }
       }
@@ -110,7 +152,7 @@ export function HallFilterView({
         return false;
       }
 
-      if (selectedNeighborhood !== 'all' && hall.neighborhood !== selectedNeighborhood) {
+      if (selectedNeighborhood !== 'all' && !matchesDistrictFilter(hall, selectedNeighborhood)) {
         return false;
       }
 
@@ -170,8 +212,8 @@ export function HallFilterView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search hall name, feature, or location..."
-              aria-label="Search halls by keyword"
+              placeholder="Search hall name, amenity, or address..."
+              aria-label="Search halls by name, amenity, or address"
               className="w-full pl-9 pr-4 py-2 text-sm rounded-md border border-[#E5DFD5] bg-[#FBF9F5] placeholder:text-[#8A8275] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
             />
           </div>
@@ -203,20 +245,42 @@ export function HallFilterView({
             </select>
           </div>
 
-          {/* City / Location Dropdown */}
-          <div className="md:col-span-2">
+          {/* District / City Dropdown */}
+          <div className="md:col-span-2 relative">
+            <MapPin className="w-3.5 h-3.5 text-[#1A3B2B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={selectedNeighborhood}
               onChange={(e) => setSelectedNeighborhood(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
-              aria-label="Filter by city or district"
+              className="w-full pl-7 pr-2 py-2 text-sm rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
+              aria-label="Filter by district or city"
             >
-              <option value="all">All Cities</option>
-              {availableNeighborhoods.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
+              <option value="all">All Districts ({initialHalls.length})</option>
+              {districtOptions.some((d) => d.isKarnataka) && (
+                <optgroup label="Karnataka Districts">
+                  {districtOptions
+                    .filter((d) => d.isKarnataka)
+                    .map((d) => (
+                      <option key={d.value} value={d.value}>
+                        {d.label} ({d.count})
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {districtOptions.some((d) => !d.isKarnataka) && (
+                <optgroup label="Other Indian Cities">
+                  {districtOptions
+                    .filter((d) => !d.isKarnataka)
+                    .map((d) => (
+                      <option key={d.value} value={d.value}>
+                        {d.label} ({d.count})
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {!districtOptions.some((d) => d.value === selectedNeighborhood) &&
+                selectedNeighborhood !== 'all' && (
+                  <option value={selectedNeighborhood}>{selectedNeighborhood}</option>
+                )}
             </select>
           </div>
 
