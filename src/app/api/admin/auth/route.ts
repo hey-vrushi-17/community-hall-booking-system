@@ -4,7 +4,6 @@ import {
   getAdminSession,
   ADMIN_SESSION_COOKIE,
   isDemoAdminEnabled,
-  isStaffDeviceUnlocked,
   signAdminSessionToken,
   AdminUser,
 } from '@/lib/auth/admin-auth';
@@ -12,10 +11,6 @@ import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { createClient } from '@/lib/supabase/server';
 
 export async function GET() {
-  if (!(await isStaffDeviceUnlocked())) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  }
-
   const session = await getAdminSession();
   return NextResponse.json({
     isAuthenticated: session.isAuthenticated,
@@ -41,10 +36,6 @@ async function setSignedAdminCookie(adminUser: AdminUser): Promise<boolean> {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await isStaffDeviceUnlocked())) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  }
-
   try {
     const body = await request.json().catch(() => ({}));
     const email = typeof body.email === 'string' ? body.email.trim() : '';

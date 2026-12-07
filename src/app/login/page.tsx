@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Landmark } from 'lucide-react';
+import { CivicLogo } from '@/components/ui/civic-logo';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { sanitizeRedirectPath } from '@/lib/auth/redirect';
@@ -59,9 +60,11 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
         {/* Logo */}
         <div className="relative z-10 animate-welcome-fade-up">
           <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center group-hover:bg-white/15 transition-colors animate-welcome-pop">
-              <Landmark className="w-5 h-5 text-white" />
-            </div>
+            <CivicLogo
+              size="md"
+              variant="glass"
+              className="group-hover:bg-white/15 transition-colors animate-welcome-pop"
+            />
             <div>
               <span className="text-white font-bold text-lg block leading-tight tracking-tight">
                 CivicSpaces
@@ -121,9 +124,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
         {/* Mobile-only logo */}
         <div className="lg:hidden mb-8">
           <Link href="/" className="inline-flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[#1A3B2B] flex items-center justify-center">
-              <Landmark className="w-4 h-4 text-white" />
-            </div>
+            <CivicLogo size="sm" variant="civic" />
             <span className="font-bold text-[#1C1917] text-base">CivicSpaces</span>
           </Link>
         </div>

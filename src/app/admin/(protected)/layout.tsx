@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
-import { getAdminSession, isStaffDeviceUnlocked } from '@/lib/auth/admin-auth';
+import { redirect } from 'next/navigation';
+import { getAdminSession } from '@/lib/auth/admin-auth';
 import { AdminHeader } from '@/components/admin/admin-header';
 import { getAllBookings } from '@/lib/services/booking-store';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
@@ -17,10 +17,6 @@ export default async function ProtectedAdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  if (!(await isStaffDeviceUnlocked())) {
-    notFound();
-  }
-
   const session = await getAdminSession();
 
   if (!session.isAuthenticated || !session.user) {

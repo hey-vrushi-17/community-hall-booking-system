@@ -17,6 +17,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CivicLogo } from '@/components/ui/civic-logo';
 import { AdminUser } from '@/lib/auth/admin-auth';
 
 interface AdminHeaderProps {
@@ -112,9 +113,7 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       <div className="civic-container">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between py-3 gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-md bg-[#1A3B2B] text-white flex items-center justify-center font-bold">
-              <Building className="w-5 h-5" />
-            </div>
+            <CivicLogo size="sm" variant="admin" />
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-[#1C1917] text-base leading-tight">

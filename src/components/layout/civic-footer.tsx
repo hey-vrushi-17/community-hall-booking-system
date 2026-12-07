@@ -1,9 +1,9 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { Landmark, Mail, Phone, MapPin, Clock } from 'lucide-react';
+import { Mail, Phone, MapPin, Clock } from 'lucide-react';
 import { SITE_CONFIG } from '@/lib/config/site-config';
 import { CookieSettingsButton } from '@/components/compliance/cookie-consent-banner';
-import { StaffPortalLink } from '@/components/layout/staff-portal-link';
+import { CivicLogo } from '@/components/ui/civic-logo';
 
 export function CivicFooter() {
   return (
@@ -12,9 +12,7 @@ export function CivicFooter() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 lg:gap-12">
           <div className="space-y-4 md:col-span-1">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1A3B2B] to-[#12291E] text-white flex items-center justify-center shadow-xs">
-                <Landmark className="h-4 w-4 text-[#9DD4AE]" />
-              </div>
+              <CivicLogo size="sm" variant="civic" />
               <span className="font-display font-bold text-lg tracking-tight text-[#1C1917]">
                 {SITE_CONFIG.portalName}
               </span>
@@ -132,9 +130,9 @@ export function CivicFooter() {
               Privacy Center
             </Link>
             <CookieSettingsButton />
-            <React.Suspense fallback={null}>
-              <StaffPortalLink className="hover:text-[#1A3B2B] transition-colors" />
-            </React.Suspense>
+            <Link href="/admin" className="hover:text-[#1A3B2B] transition-colors">
+              Staff Portal
+            </Link>
           </div>
         </div>
       </div>

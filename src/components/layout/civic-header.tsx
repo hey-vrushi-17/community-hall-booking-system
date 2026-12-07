@@ -3,15 +3,12 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Landmark, Menu, X, Search, ShieldCheck, LogIn, User, LogOut } from 'lucide-react';
+import { Menu, X, Search, ShieldCheck, LogIn, User, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CivicLogo } from '@/components/ui/civic-logo';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 
-interface CivicHeaderProps {
-  staffPortalSlot?: React.ReactNode;
-}
-
-export function CivicHeader({ staffPortalSlot }: CivicHeaderProps) {
+export function CivicHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [scrolled, setScrolled] = React.useState(false);
   const pathname = usePathname();
@@ -51,9 +48,12 @@ export function CivicHeader({ staffPortalSlot }: CivicHeaderProps) {
               Official Municipal Facilities Portal — Public Community Venue Reservations
             </span>
           </div>
-          <div className="flex items-center gap-3 sm:gap-4 text-[11px] text-[#D8D1C5] shrink-0">
-            {staffPortalSlot}
-            <span className="hidden sm:inline">Support: facilities@civic.example</span>
+          <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#D8D1C5]">
+            <Link href="/admin" className="text-white hover:text-[#9DD4AE] transition-colors font-semibold">
+              Staff Portal
+            </Link>
+            <span className="opacity-40">•</span>
+            <span>Support: facilities@civic.example</span>
           </div>
         </div>
       </div>
@@ -66,9 +66,11 @@ export function CivicHeader({ staffPortalSlot }: CivicHeaderProps) {
             href="/"
             className="flex items-center gap-3 group focus-visible:ring-offset-2"
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1A3B2B] to-[#12291E] text-white flex items-center justify-center shadow-sm ring-1 ring-[#1A3B2B]/10 transition-transform duration-200 group-hover:scale-105">
-              <Landmark className="h-5 w-5 text-[#9DD4AE]" />
-            </div>
+            <CivicLogo
+              size="md"
+              variant="civic"
+              className="transition-transform duration-200 group-hover:scale-105"
+            />
             <div>
               <span className="font-display text-lg font-bold text-[#1C1917] tracking-tight block leading-none">
                 CivicSpaces
