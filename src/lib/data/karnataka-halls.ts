@@ -231,9 +231,9 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/kalamandira-mysuru.jpg',
         alt: 'Karnataka Kalamandira main auditorium in Mysuru',
-        credit: 'Civic Venues / Karnataka',
+        credit: 'Wikimedia Commons (CC BY-SA 3.0)',
       },
     ],
     rulesAndPolicies: [
@@ -271,9 +271,9 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/rangacharlu-town-hall-mysuru.jpg',
         alt: 'Mysuru Municipal Town Hall heritage civic hall near Mysore Palace',
-        credit: 'Civic Venues / Karnataka',
+        credit: 'Wikimedia Commons (CC BY-SA 4.0)',
       },
     ],
     rulesAndPolicies: [
@@ -310,9 +310,9 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/mangalore-town-hall.jpg',
         alt: 'Mangaluru Town Hall municipal auditorium in Hampankatta',
-        credit: 'Civic Venues / Karnataka',
+        credit: 'Wikimedia Commons (CC BY-SA 3.0)',
       },
     ],
     rulesAndPolicies: [
