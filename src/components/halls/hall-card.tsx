@@ -1,6 +1,6 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck, Navigation, GitCompare } from 'lucide-react';
+import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck, Navigation, GitCompare, Heart } from 'lucide-react';
 import { Hall } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,8 @@ export interface HallCardProps {
   isCompared?: boolean;
   compareDisabled?: boolean;
   onToggleCompare?: (hall: Hall) => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (hall: Hall) => void;
 }
 
 export function HallCard({
@@ -22,6 +24,8 @@ export function HallCard({
   isCompared = false,
   compareDisabled = false,
   onToggleCompare,
+  isFavorite = false,
+  onToggleFavorite,
 }: HallCardProps) {
   const primaryImage = hall.images[0] || {
     url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
@@ -54,6 +58,22 @@ export function HallCard({
             </Badge>
           )}
         </div>
+        {onToggleFavorite && (
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(hall)}
+            aria-pressed={isFavorite}
+            aria-label={isFavorite ? `Remove ${hall.name} from favorites` : `Save ${hall.name} to favorites`}
+            title={isFavorite ? 'Remove from favorites' : 'Save to favorites'}
+            className={`absolute top-3 right-3 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm shadow-sm border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A3B2B] ${
+              isFavorite
+                ? 'bg-[#B42318] text-white border-[#B42318]'
+                : 'bg-white/95 text-[#615B52] border-white/60 hover:text-[#B42318]'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
+          </button>
+        )}
         {/* Rate badge — always visible, pops on hover */}
         <div className="absolute bottom-3 right-3">
           <span className="bg-[#1A3B2B] text-[#9DD4AE] text-xs px-3 py-1.5 rounded-full backdrop-blur-sm font-bold shadow-md tracking-tight">

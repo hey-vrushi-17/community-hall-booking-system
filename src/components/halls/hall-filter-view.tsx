@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Search,
   RotateCcw,
@@ -20,6 +21,7 @@ import { HallCard } from './hall-card';
 import { HallCompareModal } from './hall-compare-modal';
 import { Button } from '@/components/ui/button';
 import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
+import { useSupabaseUser } from '@/lib/supabase/use-user';
 
 export type HallSortOption =
   | 'recommended'
@@ -105,6 +107,63 @@ export function HallFilterView({
   const [dateError, setDateError] = React.useState<string | null>(null);
   const [comparedHalls, setComparedHalls] = React.useState<Hall[]>([]);
   const [isCompareOpen, setIsCompareOpen] = React.useState(false);
+  const [favoriteIds, setFavoriteIds] = React.useState<string[]>([]);
+  const router = useRouter();
+  const { user: signedInUser } = useSupabaseUser();
+
+  React.useEffect(() => {
+    if (!signedInUser) {
+      setFavoriteIds([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/favorites?idsOnly=true', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.favoriteIds) {
+          setFavoriteIds(data.favoriteIds);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [signedInUser]);
+
+  const toggleFavoriteHall = React.useCallback(
+    async (hall: Hall) => {
+      if (!signedInUser) {
+        router.push('/login?next=/halls');
+        return;
+      }
+      const currentlyFav = favoriteIds.includes(hall.id);
+      setFavoriteIds((prev) =>
+        currentlyFav ? prev.filter((id) => id !== hall.id) : [hall.id, ...prev]
+      );
+      try {
+        const res = await fetch(
+          currentlyFav ? `/api/favorites?hallId=${encodeURIComponent(hall.id)}` : '/api/favorites',
+          {
+            method: currentlyFav ? 'DELETE' : 'POST',
+            headers: currentlyFav ? undefined : { 'Content-Type': 'application/json' },
+            body: currentlyFav ? undefined : JSON.stringify({ hallId: hall.id }),
+          }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.favoriteIds)) {
+            setFavoriteIds(data.favoriteIds);
+          }
+        }
+      } catch {
+        // Revert optimistic update on failure
+        setFavoriteIds((prev) =>
+          currentlyFav ? [hall.id, ...prev] : prev.filter((id) => id !== hall.id)
+        );
+      }
+    },
+    [signedInUser, favoriteIds, router]
+  );
 
   const toggleCompareHall = React.useCallback((hall: Hall) => {
     setComparedHalls((prev) => {
@@ -592,6 +651,8 @@ export function HallFilterView({
               isCompared={comparedHalls.some((h) => h.id === hall.id)}
               compareDisabled={comparedHalls.length >= 3}
               onToggleCompare={toggleCompareHall}
+              isFavorite={favoriteIds.includes(hall.id)}
+              onToggleFavorite={toggleFavoriteHall}
             />
           ))}
         </div>

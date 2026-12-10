@@ -13,8 +13,11 @@ import {
   Download,
   Trash2,
   Lock,
+  Heart,
+  MapPin,
+  ArrowRight,
 } from 'lucide-react';
-import { Booking } from '@/types';
+import { Booking, Hall } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -41,6 +44,8 @@ export function MyRequestsClient() {
   });
   const supabase = React.useMemo(() => createClient(), []);
   const [bookings, setBookings] = React.useState<Booking[]>([]);
+  const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
+  const [removingFavId, setRemovingFavId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(Boolean(supabase));
   const [authError, setAuthError] = React.useState<string | null>(null);
 
@@ -83,19 +88,28 @@ export function MyRequestsClient() {
     if (!user) {
       setCurrentUser(null);
       setBookings([]);
+      setFavoriteHalls([]);
       return;
     }
 
     setCurrentUser({ id: user.id, email: user.email || '' });
 
-    const [{ data: profileRow }, { data: bookingRows, error: bookingError }] = await Promise.all([
+    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes] = await Promise.all([
       supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
       supabase
         .from('bookings')
         .select('*, halls(name)')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false }),
+      fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
     ]);
+
+    if (favRes && favRes.ok) {
+      const favData = await favRes.json().catch(() => null);
+      if (favData?.halls) {
+        setFavoriteHalls(favData.halls);
+      }
+    }
 
     if (profileRow) {
       setProfile({
@@ -153,7 +167,22 @@ export function MyRequestsClient() {
       await supabase.auth.signOut();
       setCurrentUser(null);
       setBookings([]);
+      setFavoriteHalls([]);
       router.refresh();
+    }
+  };
+
+  const handleRemoveFavorite = async (hallId: string) => {
+    setRemovingFavId(hallId);
+    try {
+      const res = await fetch(`/api/favorites?hallId=${encodeURIComponent(hallId)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setFavoriteHalls((prev) => prev.filter((h) => h.id !== hallId));
+      }
+    } finally {
+      setRemovingFavId(null);
     }
   };
 
@@ -358,6 +387,83 @@ export function MyRequestsClient() {
             </Link>
           </div>
         </div>
+
+        {/* Saved Favorite Halls Section */}
+        <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                <Heart className="w-4 h-4 text-[#B42318] fill-[#B42318]" />
+                <span>Saved Favorite Halls ({favoriteHalls.length})</span>
+              </h2>
+              <p className="text-xs text-[#615B52]">
+                Your bookmarked community venues stored in your account.
+              </p>
+            </div>
+            <Link href="/halls">
+              <Button variant="outline" size="sm" className="text-xs">
+                Browse Halls
+              </Button>
+            </Link>
+          </div>
+
+          {favoriteHalls.length === 0 ? (
+            <p className="text-xs text-[#8A8275] py-3">
+              You haven&apos;t saved any halls yet. Click the heart button on any hall card in the{' '}
+              <Link href="/halls" className="text-[#1A3B2B] font-semibold underline">
+                Community Halls Directory
+              </Link>{' '}
+              to save it here.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {favoriteHalls.map((hall) => (
+                <div
+                  key={hall.id}
+                  className="rounded-xl border border-[#E5DFD5] bg-[#FBF9F5] p-3.5 flex flex-col justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <Link
+                      href={`/halls/${hall.slug}`}
+                      className="font-bold text-sm text-[#1C1917] hover:text-[#1A3B2B] hover:underline block"
+                    >
+                      {hall.name}
+                    </Link>
+                    <div className="flex items-center gap-1 text-[11px] text-[#615B52]">
+                      <MapPin className="w-3 h-3 text-[#C85A32] shrink-0" />
+                      <span>
+                        {hall.location} • {hall.neighborhood}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#4D4841] pt-1">
+                      <strong>₹{hall.hourlyRate}/hr</strong> • Cap. {hall.capacity} guests
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5DFD5]">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={removingFavId === hall.id}
+                      onClick={() => handleRemoveFavorite(hall.id)}
+                      className="text-[11px] text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2] gap-1"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{removingFavId === hall.id ? 'Removing...' : 'Remove'}</span>
+                    </Button>
+                    <Link href={`/halls/${hall.slug}`}>
+                      <Button variant="primary" size="sm" className="text-[11px] gap-1">
+                        <span>View &amp; Book</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {bookings.length === 0 ? (
           <div className="civic-card p-12 bg-white border border-[#E5DFD5] text-center space-y-3">
