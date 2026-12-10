@@ -34,7 +34,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/chowdiah-memorial-hall.jpg',
         alt: 'Ravindra Kalakshetra auditorium stage and seating on J.C. Road, Bengaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -74,7 +74,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'Sir Puttanna Chetty Town Hall municipal auditorium in Bengaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -113,7 +113,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'A.D.A. Rangamandira stage and seating in Bengaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -152,7 +152,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/studio-arts-pavilion.jpg',
+        url: '/images/halls/ernakulam-town-hall.jpg',
         alt: 'Ranga Shankara intimate theatre space in JP Nagar Bengaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -191,7 +191,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/heritage-performing-theatre.jpg',
         alt: 'Dr. B.R. Ambedkar Bhavan public hall in Doddaballapura',
         credit: 'Civic Venues / Karnataka',
       },
@@ -231,7 +231,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/kala-mandir-kolkata.jpg',
         alt: 'Karnataka Kalamandira main auditorium in Mysuru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -271,7 +271,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'Mysuru Municipal Town Hall heritage civic hall near Mysore Palace',
         credit: 'Civic Venues / Karnataka',
       },
@@ -310,7 +310,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/municipal-town-hall.jpg',
         alt: 'Mangaluru Town Hall municipal auditorium in Hampankatta',
         credit: 'Civic Venues / Karnataka',
       },
@@ -350,7 +350,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/ravindra-bharathi-hall.jpg',
         alt: 'T.V. Raman Pai Convention Hall interior in Mangaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -389,7 +389,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/ravindra-manch-jaipur.jpg',
         alt: 'Sawai Gandharva Hall concert auditorium in Hubballi',
         credit: 'Civic Venues / Karnataka',
       },
@@ -428,7 +428,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/seva-sadan-auditorium.jpg',
         alt: 'Srijana Rangamandira auditorium in Dharwad',
         credit: 'Civic Venues / Karnataka',
       },
@@ -467,7 +467,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/studio-arts-pavilion.jpg',
         alt: 'Kumar Gandharva Rangamandira in Belagavi',
         credit: 'Civic Venues / Karnataka',
       },
@@ -506,7 +506,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/tagore-memorial-hall.jpg',
         alt: 'Dr. S.M. Pandit Rangamandira cultural auditorium in Kalaburagi',
         credit: 'Civic Venues / Karnataka',
       },
@@ -545,7 +545,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/tagore-theatre-chandigarh.jpg',
         alt: 'Kuvempu Rangamandira cultural hall in Shivamogga',
         credit: 'Civic Venues / Karnataka',
       },
@@ -584,7 +584,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/teynampet-community-hall.jpg',
         alt: 'Gubbi Veeranna Rangamandira in Tumakuru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -623,7 +623,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/chowdiah-memorial-hall.jpg',
         alt: 'Bapuji Auditorium and Rangamandira in Davanagere',
         credit: 'Civic Venues / Karnataka',
       },
@@ -662,7 +662,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'Udupi Town Hall and District Rangamandira in Ajjarkad',
         credit: 'Civic Venues / Karnataka',
       },
@@ -701,7 +701,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Joladarashi Doddanagowda Rangamandira in Ballari',
         credit: 'Civic Venues / Karnataka',
       },
@@ -740,7 +740,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/ernakulam-town-hall.jpg',
         alt: 'Kandagal Hanumantaraya Rangamandira in Vijayapura',
         credit: 'Civic Venues / Karnataka',
       },
@@ -779,7 +779,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/heritage-performing-theatre.jpg',
         alt: 'Hasanamba Kalakshetra auditorium in Hassan',
         credit: 'Civic Venues / Karnataka',
       },
@@ -818,7 +818,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/kala-mandir-kolkata.jpg',
         alt: 'Nalwadi Krishnaraja Wadiyar Kalamandira in Mandya',
         credit: 'Civic Venues / Karnataka',
       },
@@ -857,7 +857,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'District Rangamandira auditorium in Bidar',
         credit: 'Civic Venues / Karnataka',
       },
@@ -896,7 +896,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/municipal-town-hall.jpg',
         alt: 'Pandit Siddarama Jambaladinni Rangamandira in Raichur',
         credit: 'Civic Venues / Karnataka',
       },
@@ -935,7 +935,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/ravindra-bharathi-hall.jpg',
         alt: 'Ta.Ra.Su. Rangamandira in Chitradurga',
         credit: 'Civic Venues / Karnataka',
       },
@@ -974,7 +974,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/studio-arts-pavilion.jpg',
+        url: '/images/halls/ravindra-manch-jaipur.jpg',
         alt: 'Kuvempu Kalamandira in Chikkamagaluru',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1013,7 +1013,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/seva-sadan-auditorium.jpg',
         alt: 'Zilla Rangamandira in Karwar Uttara Kannada',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1052,7 +1052,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/studio-arts-pavilion.jpg',
         alt: 'Kaveri Kalamandira community hall in Madikeri Kodagu',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1091,7 +1091,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/modern-cultural-auditorium.jpg',
+        url: '/images/halls/tagore-memorial-hall.jpg',
         alt: 'Kalabhavana District Auditorium in Navanagar Bagalkot',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1130,7 +1130,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/heritage-performing-theatre.jpg',
+        url: '/images/halls/tagore-theatre-chandigarh.jpg',
         alt: 'Pandit Puttaraj Gawai Kala Bhavan in Gadag',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1169,7 +1169,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/teynampet-community-hall.jpg',
         alt: 'District Guru Bhavan and Rangamandira in Haveri',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1208,7 +1208,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/chowdiah-memorial-hall.jpg',
         alt: 'Sahitya Bhavan and District Rangamandira in Koppal',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1247,7 +1247,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/civic-conference-hall.jpg',
         alt: 'T. Chennaiah Rangamandira in Kolar',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1286,7 +1286,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/civic-conference-hall.jpg',
+        url: '/images/halls/community-banquet-hall.jpg',
         alt: 'Dr. B.R. Ambedkar Bhavan in Chikkaballapur',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1325,7 +1325,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/ernakulam-town-hall.jpg',
         alt: 'Dr. B.R. Ambedkar Bhavan in Ramanagara',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1364,7 +1364,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/studio-arts-pavilion.jpg',
+        url: '/images/halls/heritage-performing-theatre.jpg',
         alt: 'District Rangamandira in Yadgir',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1403,7 +1403,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/municipal-town-hall.jpg',
+        url: '/images/halls/kala-mandir-kolkata.jpg',
         alt: 'District Rangamandira and Town Hall in Chamarajanagar',
         credit: 'Civic Venues / Karnataka',
       },
@@ -1442,7 +1442,7 @@ export const KARNATAKA_HALLS: Hall[] = [
     ],
     images: [
       {
-        url: '/images/halls/community-banquet-hall.jpg',
+        url: '/images/halls/modern-cultural-auditorium.jpg',
         alt: 'Hosapete Municipal Town Hall in Vijayanagara district',
         credit: 'Civic Venues / Karnataka',
       },
