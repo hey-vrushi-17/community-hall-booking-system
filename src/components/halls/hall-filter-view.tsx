@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { Search, RotateCcw, Building2, Check, Calendar, AlertCircle, MapPin } from 'lucide-react';
+import { Search, RotateCcw, Building2, Check, Calendar, AlertCircle, MapPin, GitCompare, X } from 'lucide-react';
 import { Hall } from '@/types';
 import { HallCard } from './hall-card';
+import { HallCompareModal } from './hall-compare-modal';
 import { Button } from '@/components/ui/button';
 import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
 
@@ -60,6 +61,20 @@ export function HallFilterView({
   >(null);
   const [isCheckingDate, setIsCheckingDate] = React.useState(false);
   const [dateError, setDateError] = React.useState<string | null>(null);
+  const [comparedHalls, setComparedHalls] = React.useState<Hall[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = React.useState(false);
+
+  const toggleCompareHall = React.useCallback((hall: Hall) => {
+    setComparedHalls((prev) => {
+      if (prev.some((h) => h.id === hall.id)) {
+        return prev.filter((h) => h.id !== hall.id);
+      }
+      if (prev.length >= 3) {
+        return prev;
+      }
+      return [...prev, hall];
+    });
+  }, []);
 
   const handleDateChange = async (newDate: string) => {
     setSelectedDate(newDate);
@@ -380,6 +395,9 @@ export function HallFilterView({
                     }
                   : undefined
               }
+              isCompared={comparedHalls.some((h) => h.id === hall.id)}
+              compareDisabled={comparedHalls.length >= 3}
+              onToggleCompare={toggleCompareHall}
             />
           ))}
         </div>
@@ -399,6 +417,67 @@ export function HallFilterView({
           </Button>
         </div>
       )}
+
+      {/* Sticky Bottom Compare Bar */}
+      {comparedHalls.length > 0 && (
+        <div
+          role="region"
+          aria-label="Hall comparison bar"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-4xl rounded-xl bg-[#18283E] text-white p-3.5 shadow-2xl border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F4A688] shrink-0">
+              <GitCompare className="w-4 h-4" />
+              Compare ({comparedHalls.length}/3):
+            </span>
+            {comparedHalls.map((h) => (
+              <span
+                key={h.id}
+                className="inline-flex items-center gap-1.5 text-[11px] bg-white/10 border border-white/15 px-2.5 py-1 rounded-full max-w-[180px]"
+              >
+                <span className="truncate">{h.name}</span>
+                <button
+                  type="button"
+                  onClick={() => toggleCompareHall(h)}
+                  aria-label={`Remove ${h.name} from comparison`}
+                  className="hover:text-[#F4A688] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setComparedHalls([])}
+              className="text-xs text-white/75 hover:text-white underline px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded"
+            >
+              Clear
+            </button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setIsCompareOpen(true)}
+              className="text-xs bg-[#C85A32] hover:bg-[#B24E2A] text-white border-0 gap-1.5"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>Compare Halls ({comparedHalls.length})</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <HallCompareModal
+        halls={comparedHalls}
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        onRemoveHall={(id) => setComparedHalls((prev) => prev.filter((h) => h.id !== id))}
+        initialDate={selectedDate}
+        initialDateAvailability={dateAvailability}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck, Navigation } from 'lucide-react';
+import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck, Navigation, GitCompare } from 'lucide-react';
 import { Hall } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,9 +11,18 @@ export interface HallCardProps {
     date: string;
     availableHours: number;
   };
+  isCompared?: boolean;
+  compareDisabled?: boolean;
+  onToggleCompare?: (hall: Hall) => void;
 }
 
-export function HallCard({ hall, dateContext }: HallCardProps) {
+export function HallCard({
+  hall,
+  dateContext,
+  isCompared = false,
+  compareDisabled = false,
+  onToggleCompare,
+}: HallCardProps) {
   const primaryImage = hall.images[0] || {
     url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
     alt: hall.name,
@@ -118,18 +127,49 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
           </div>
         </div>
 
-        <div className="pt-2 flex items-center justify-between border-t border-[#E5DFD5]">
+        <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E5DFD5]">
           <div className="flex items-center text-xs text-[#615B52]">
             <Clock className="w-3.5 h-3.5 mr-1 text-[#8A8275]" />
             <span>{hall.operatingHours.open} – {hall.operatingHours.close}</span>
           </div>
 
-          <Link href={dateContext ? `/halls/${hall.slug}?date=${dateContext.date}` : `/halls/${hall.slug}`} className="relative z-10">
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs group-hover:bg-[#1A3B2B] group-hover:text-white group-hover:border-[#1A3B2B] transition-all duration-200">
-              <span>View Details</span>
-              <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
-            </Button>
-          </Link>
+          <div className="flex items-center gap-1.5 relative z-10">
+            {onToggleCompare && (
+              <button
+                type="button"
+                onClick={() => onToggleCompare(hall)}
+                disabled={compareDisabled && !isCompared}
+                aria-pressed={isCompared}
+                aria-label={
+                  isCompared
+                    ? `Remove ${hall.name} from comparison`
+                    : `Select ${hall.name} to compare`
+                }
+                title={
+                  compareDisabled && !isCompared
+                    ? 'Maximum 3 halls can be compared'
+                    : isCompared
+                    ? 'Remove from comparison'
+                    : 'Compare this hall'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A3B2B] disabled:opacity-40 disabled:cursor-not-allowed ${
+                  isCompared
+                    ? 'bg-[#1A3B2B] text-white border-[#1A3B2B]'
+                    : 'bg-[#FBF9F5] text-[#4D4841] border-[#E5DFD5] hover:border-[#1A3B2B] hover:text-[#1A3B2B]'
+                }`}
+              >
+                <GitCompare className="w-3 h-3" />
+                <span>{isCompared ? 'Selected' : 'Compare'}</span>
+              </button>
+            )}
+
+            <Link href={dateContext ? `/halls/${hall.slug}?date=${dateContext.date}` : `/halls/${hall.slug}`}>
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs group-hover:bg-[#1A3B2B] group-hover:text-white group-hover:border-[#1A3B2B] transition-all duration-200">
+                <span>View Details</span>
+                <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+              </Button>
+            </Link>
+          </div>
         </div>
       </div>
     </article>
