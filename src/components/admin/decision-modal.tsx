@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 
-type DecisionMode = 'approve' | 'reject' | 'request_changes';
+type DecisionMode = 'approve' | 'reject' | 'request_changes' | 'confirm_cancel';
 
 interface DecisionModalProps {
   booking: Booking | null;
@@ -29,8 +29,13 @@ function DecisionFormBody({
 }) {
   const isApprove = mode === 'approve';
   const isRequestChanges = mode === 'request_changes';
+  const isConfirmCancel = mode === 'confirm_cancel';
   const [decisionNotes, setDecisionNotes] = React.useState(
-    isApprove ? 'Approved by municipal facility administrator. Requirements verified.' : ''
+    isApprove
+      ? 'Approved by municipal facility administrator. Requirements verified.'
+      : isConfirmCancel
+      ? 'Cancellation confirmed by staff; time slot released.'
+      : ''
   );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
@@ -46,6 +51,8 @@ function DecisionFormBody({
       ? `/api/admin/bookings/${booking.id}/approve`
       : isRequestChanges
       ? `/api/admin/bookings/${booking.id}/request-changes`
+      : isConfirmCancel
+      ? `/api/admin/bookings/${booking.id}/confirm-cancel`
       : `/api/admin/bookings/${booking.id}/reject`;
 
     try {
@@ -186,6 +193,8 @@ function DecisionFormBody({
             ? 'Confirm Official Approval'
             : isRequestChanges
             ? 'Send Change Request'
+            : isConfirmCancel
+            ? 'Confirm Cancellation & Release Slot'
             : 'Confirm Rejection'}
         </Button>
       </div>
@@ -203,6 +212,7 @@ export function DecisionModal({
 
   const isApprove = mode === 'approve';
   const isRequestChanges = mode === 'request_changes';
+  const isConfirmCancel = mode === 'confirm_cancel';
 
   return (
     <Modal
@@ -213,6 +223,8 @@ export function DecisionModal({
           ? 'Approve Booking Request'
           : isRequestChanges
           ? 'Request Changes from Visitor'
+          : isConfirmCancel
+          ? 'Confirm Cancellation & Release Time Slot'
           : 'Decline Booking Request'
       }
       description={`Reference: ${booking.referenceNumber} • ${booking.hallName || 'Community Hall'}`}

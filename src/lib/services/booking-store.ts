@@ -934,6 +934,184 @@ class BookingDataStore {
     return { success: true, booking };
   }
 
+  /**
+   * Records a visitor-submitted change or cancellation request in the audit log
+   * WITHOUT altering the original booking status or releasing any approved time slot.
+   */
+  public async submitVisitorModificationRequest(params: {
+    referenceNumber: string;
+    requesterEmail: string;
+    requestType: 'CHANGE' | 'CANCELLATION';
+    reason: string;
+    requestedChanges?: string;
+  }): Promise<{ success: boolean; booking?: Booking; error?: string; statusCode?: number }> {
+    const booking = await this.getBookingByReference(params.referenceNumber);
+    if (!booking) {
+      return {
+        success: false,
+        error: `No booking found for reference "${params.referenceNumber}".`,
+        statusCode: 404,
+      };
+    }
+
+    if (booking.requesterEmail.trim().toLowerCase() !== params.requesterEmail.trim().toLowerCase()) {
+      return {
+        success: false,
+        error: 'The email address does not match the requester on file for this booking.',
+        statusCode: 403,
+      };
+    }
+
+    if (booking.status !== 'PENDING' && booking.status !== 'APPROVED') {
+      return {
+        success: false,
+        error: `Requests cannot be modified once ${booking.status.toLowerCase()}.`,
+        statusCode: 409,
+      };
+    }
+
+    const hoursUntilStart = (new Date(booking.startTime).getTime() - Date.now()) / (1000 * 60 * 60);
+    const requiredHours = params.requestType === 'CHANGE' ? 48 : 24;
+    if (hoursUntilStart < requiredHours) {
+      return {
+        success: false,
+        error:
+          params.requestType === 'CHANGE'
+            ? 'Deadline passed: Change requests must be submitted at least 48 hours before the event start time.'
+            : 'Deadline passed: Cancellation requests must be submitted at least 24 hours before the event start time.',
+        statusCode: 422,
+      };
+    }
+
+    const action =
+      params.requestType === 'CANCELLATION'
+        ? 'VISITOR_CANCELLATION_REQUEST'
+        : 'VISITOR_CHANGE_REQUEST';
+
+    await this.recordAuditEvent({
+      actorId: toNullableUuid(booking.userId),
+      actorEmail: booking.requesterEmail,
+      action,
+      entityType: 'Booking',
+      entityId: booking.id,
+      summary:
+        params.requestType === 'CANCELLATION'
+          ? `Visitor requested cancellation for ${booking.referenceNumber} (slot remains held until staff confirm)`
+          : `Visitor requested changes for ${booking.referenceNumber}`,
+      metadata: {
+        requestType: params.requestType,
+        reason: params.reason.trim(),
+        requestedChanges: params.requestedChanges?.trim() || null,
+        originalStatus: booking.status,
+        hallId: booking.hallId,
+      },
+    });
+
+    return { success: true, booking };
+  }
+
+  /**
+   * Staff-only: confirms a cancellation (for PENDING or APPROVED bookings),
+   * releasing any held time slot while preserving the original decision history in audit logs.
+   */
+  public async confirmBookingCancellation(
+    bookingId: string,
+    reviewedBy: string,
+    decisionNotes: string,
+    reviewerId?: string | null
+  ): Promise<{ success: boolean; booking?: Booking; error?: string }> {
+    const booking = await this.getBookingById(bookingId);
+    if (!booking) {
+      return { success: false, error: 'Booking request not found.' };
+    }
+
+    if (booking.status === 'CANCELLED') {
+      return { success: false, error: 'Booking is already cancelled.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const notes = decisionNotes.trim() || 'Cancellation confirmed by staff; time slot released.';
+
+    if (isSupabaseConfigured()) {
+      const supabase = await getTrustedServerClient();
+      if (!supabase) {
+        return { success: false, error: 'Supabase client is unavailable.' };
+      }
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({
+          status: 'CANCELLED',
+          reviewed_by: toNullableUuid(reviewerId),
+          reviewed_at: nowIso,
+          decision_notes: notes,
+          updated_at: nowIso,
+        })
+        .eq('id', bookingId)
+        .select('*, halls(name)')
+        .single();
+
+      if (error || !data) {
+        return {
+          success: false,
+          error: `Failed to confirm cancellation: ${error?.message || 'Unknown error'}`,
+        };
+      }
+
+      await this.recordAuditEvent({
+        actorId: toNullableUuid(reviewerId),
+        actorEmail: reviewedBy,
+        action: 'CONFIRM_BOOKING_CANCELLATION',
+        entityType: 'Booking',
+        entityId: booking.id,
+        summary: `Staff confirmed cancellation for ${booking.referenceNumber}; time slot released`,
+        metadata: {
+          previousStatus: booking.status,
+          previousDecisionNotes: booking.decisionNotes || null,
+          reason: notes,
+          hallId: booking.hallId,
+        },
+      });
+
+      return { success: true, booking: mapBookingFromDb(data as unknown as DatabaseBookingRow) };
+    }
+
+    const previousStatus = booking.status;
+    const previousNotes = booking.decisionNotes || null;
+    booking.status = 'CANCELLED';
+    booking.reviewedBy = reviewedBy;
+    booking.reviewedAt = nowIso;
+    booking.decisionNotes = notes;
+    booking.updatedAt = nowIso;
+
+    await this.recordAuditEvent({
+      actorId: toNullableUuid(reviewerId),
+      actorEmail: reviewedBy,
+      action: 'CONFIRM_BOOKING_CANCELLATION',
+      entityType: 'Booking',
+      entityId: booking.id,
+      summary: `Staff confirmed cancellation for ${booking.referenceNumber}; time slot released`,
+      metadata: {
+        previousStatus,
+        previousDecisionNotes: previousNotes,
+        reason: notes,
+        hallId: booking.hallId,
+      },
+    });
+
+    return { success: true, booking };
+  }
+
+  public async getBookingHistoryForTracking(bookingId: string): Promise<AuditEvent[]> {
+    const all = await this.getAuditEvents();
+    return all
+      .filter((ev) => ev.entityType === 'Booking' && ev.entityId === bookingId)
+      .map((ev) => ({
+        ...ev,
+        actorEmail: ev.action.startsWith('VISITOR_') ? 'Requester (Verified)' : 'Facilities Staff',
+      }));
+  }
+
   public async getAdminDashboardSummary(): Promise<AdminDashboardSummary> {
     const [allBookings, allMaintenance, allHalls] = await Promise.all([
       this.getAllBookings(),
@@ -1465,6 +1643,21 @@ export const requestBookingChanges = (
   decisionNotes: string,
   reviewerId?: string | null
 ) => bookingStore.requestBookingChanges(bookingId, reviewedBy, decisionNotes, reviewerId);
+export const submitVisitorModificationRequest = (params: {
+  referenceNumber: string;
+  requesterEmail: string;
+  requestType: 'CHANGE' | 'CANCELLATION';
+  reason: string;
+  requestedChanges?: string;
+}) => bookingStore.submitVisitorModificationRequest(params);
+export const confirmBookingCancellation = (
+  bookingId: string,
+  reviewedBy: string,
+  decisionNotes: string,
+  reviewerId?: string | null
+) => bookingStore.confirmBookingCancellation(bookingId, reviewedBy, decisionNotes, reviewerId);
+export const getBookingHistoryForTracking = (bookingId: string) =>
+  bookingStore.getBookingHistoryForTracking(bookingId);
 export const getAdminDashboardSummary = () => bookingStore.getAdminDashboardSummary();
 export const createMaintenanceWindow = (
   data: {

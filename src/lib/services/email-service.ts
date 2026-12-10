@@ -226,3 +226,120 @@ export async function sendBookingNotificationEmail(
   }
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
+
+/**
+ * Notifies facility staff when a visitor submits a change or cancellation request
+ * from the public tracking page.
+ */
+export async function sendStaffModificationAlertEmail(params: {
+  requestType: 'CHANGE' | 'CANCELLATION';
+  booking: Booking;
+  reason: string;
+  requestedChanges?: string;
+}): Promise<EmailDispatchResult> {
+  const staffEmail =
+    process.env.STAFF_NOTIFICATION_EMAIL?.trim() ||
+    process.env.ADMIN_EMAIL?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    process.env.EMAIL_FROM?.trim();
+
+  if (!staffEmail) {
+    return { sent: false, reason: 'STAFF_EMAIL_NOT_CONFIGURED' };
+  }
+
+  const { requestType, booking, reason, requestedChanges } = params;
+  const siteBase =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const adminQueueUrl = `${siteBase}/admin/queue`;
+  const label = requestType === 'CANCELLATION' ? 'Cancellation Request' : 'Change Request';
+  const subject = `[Admin Action] Visitor ${label} — ${booking.referenceNumber} (${booking.hallName || 'Community Hall'})`;
+
+  const text = [
+    `A visitor submitted a ${label} from the tracking page.`,
+    '',
+    `Reference: ${booking.referenceNumber}`,
+    `Current Status: ${booking.status}`,
+    `Venue: ${booking.hallName || 'Community Hall'}`,
+    `Event: ${booking.eventName}`,
+    `Date: ${formatDateInAppTz(booking.startTime)} (${formatTimeInAppTz(booking.startTime)} – ${formatTimeInAppTz(booking.endTime)})`,
+    `Requester: ${booking.requesterName} (${booking.requesterEmail})`,
+    `Reason: ${reason}`,
+    ...(requestedChanges ? [`Requested Changes: ${requestedChanges}`] : []),
+    '',
+    booking.status === 'APPROVED' && requestType === 'CANCELLATION'
+      ? 'Note: The approved time slot remains BLOCKED until staff confirm the cancellation in the Admin Portal.'
+      : '',
+    `Review in Admin Queue: ${adminQueueUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #18283E;">Visitor ${escapeHtml(label)}</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        <strong>Reference:</strong> ${escapeHtml(booking.referenceNumber)} (${escapeHtml(booking.status)})<br/>
+        <strong>Venue:</strong> ${escapeHtml(booking.hallName || 'Community Hall')}<br/>
+        <strong>Event:</strong> ${escapeHtml(booking.eventName)}<br/>
+        <strong>Requester:</strong> ${escapeHtml(booking.requesterName)} (${escapeHtml(booking.requesterEmail)})<br/>
+        <strong>Reason:</strong> ${escapeHtml(reason)}
+        ${requestedChanges ? `<br/><strong>Requested Changes:</strong> ${escapeHtml(requestedChanges)}` : ''}
+      </p>
+      ${
+        booking.status === 'APPROVED' && requestType === 'CANCELLATION'
+          ? '<p style="font-size: 12px; color: #9A3412; background: #FAEEE8; padding: 10px; border-radius: 6px;"><strong>Slot Locked:</strong> The approved time slot will NOT be released until staff confirm the cancellation.</p>'
+          : ''
+      }
+      <a href="${escapeHtml(adminQueueUrl)}" style="display: inline-block; margin-top: 10px; background: #18283E; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        Open Admin Request Queue
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [staffEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: staffEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}

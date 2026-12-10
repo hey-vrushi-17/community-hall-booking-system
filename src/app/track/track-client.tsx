@@ -3,12 +3,17 @@
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Building, Calendar, Users } from 'lucide-react';
-import { Booking } from '@/types';
+import { Search, Building, Calendar, Users, Clock, History, Edit3, XCircle } from 'lucide-react';
+import { AuditEvent, Booking } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
-import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+import {
+  formatDateInAppTz,
+  formatTimeInAppTz,
+  formatDateTimeInAppTz,
+  getTimezoneLabel,
+} from '@/lib/utils/timezone';
 
 export function TrackRequestClient() {
   const searchParams = useSearchParams();
@@ -16,9 +21,17 @@ export function TrackRequestClient() {
 
   const [refInput, setRefInput] = React.useState(initialRef);
   const [booking, setBooking] = React.useState<Booking | null>(null);
+  const [history, setHistory] = React.useState<AuditEvent[]>([]);
   const [isLoading, setIsLoading] = React.useState(Boolean(initialRef));
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [hasSearched, setHasSearched] = React.useState(Boolean(initialRef));
+  const [modType, setModType] = React.useState<'CHANGE' | 'CANCELLATION' | null>(null);
+  const [modEmail, setModEmail] = React.useState('');
+  const [modReason, setModReason] = React.useState('');
+  const [modChanges, setModChanges] = React.useState('');
+  const [modSubmitting, setModSubmitting] = React.useState(false);
+  const [modError, setModError] = React.useState<string | null>(null);
+  const [modSuccess, setModSuccess] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
 
   const fetchBooking = React.useCallback(async (code: string) => {
@@ -26,20 +39,28 @@ export function TrackRequestClient() {
     setIsLoading(true);
     setErrorMessage(null);
     setHasSearched(true);
+    setModType(null);
+    setModError(null);
+    setModSuccess(null);
 
     try {
-      const res = await fetch(`/api/bookings?ref=${encodeURIComponent(code.trim())}`);
+      const res = await fetch(`/api/bookings?ref=${encodeURIComponent(code.trim())}`, {
+        cache: 'no-store',
+      });
       const data = await res.json();
 
       if (!res.ok) {
         setErrorMessage(data.error || 'No matching booking request found.');
         setBooking(null);
+        setHistory([]);
       } else {
         setBooking(data.booking);
+        setHistory(data.history || []);
       }
     } catch {
       setErrorMessage('Network error occurred while fetching tracking details.');
       setBooking(null);
+      setHistory([]);
     } finally {
       setIsLoading(false);
     }
@@ -48,15 +69,17 @@ export function TrackRequestClient() {
   React.useEffect(() => {
     if (!initialRef) return;
     let active = true;
-    fetch(`/api/bookings?ref=${encodeURIComponent(initialRef.trim())}`)
+    fetch(`/api/bookings?ref=${encodeURIComponent(initialRef.trim())}`, { cache: 'no-store' })
       .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {
         if (!active) return;
         if (!ok) {
           setErrorMessage(data.error || 'No matching booking request found.');
           setBooking(null);
+          setHistory([]);
         } else {
           setBooking(data.booking);
+          setHistory(data.history || []);
         }
       })
       .catch(() => {
@@ -75,6 +98,63 @@ export function TrackRequestClient() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchBooking(refInput);
+  };
+
+  const hoursUntilStart = booking
+    ? (new Date(booking.startTime).getTime() - Date.now()) / (1000 * 60 * 60)
+    : -1;
+  const canRequestChange =
+    Boolean(booking) &&
+    (booking?.status === 'PENDING' || booking?.status === 'APPROVED') &&
+    hoursUntilStart >= 48;
+  const canRequestCancellation =
+    Boolean(booking) &&
+    (booking?.status === 'PENDING' || booking?.status === 'APPROVED') &&
+    hoursUntilStart >= 24;
+
+  const handleModificationSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!booking || !modType || modSubmitting) return;
+    setModSubmitting(true);
+    setModError(null);
+    setModSuccess(null);
+
+    try {
+      const res = await fetch('/api/bookings/visitor-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceNumber: booking.referenceNumber,
+          requesterEmail: modEmail,
+          requestType: modType,
+          reason: modReason,
+          requestedChanges: modType === 'CHANGE' ? modChanges : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setModError(data.error || 'Unable to submit request.');
+        return;
+      }
+
+      setModSuccess(data.message);
+      setModType(null);
+      setModReason('');
+      setModChanges('');
+      const refreshRes = await fetch(
+        `/api/bookings?ref=${encodeURIComponent(booking.referenceNumber)}`,
+        { cache: 'no-store' }
+      );
+      if (refreshRes.ok) {
+        const refreshData = await refreshRes.json();
+        setBooking(refreshData.booking);
+        setHistory(refreshData.history || []);
+      }
+    } catch {
+      setModError('Network error while submitting your request.');
+    } finally {
+      setModSubmitting(false);
+    }
   };
 
   return (
@@ -255,6 +335,186 @@ export function TrackRequestClient() {
               </div>
             </div>
           </div>
+
+          {(booking.status === 'PENDING' || booking.status === 'APPROVED') && (
+            <div className="p-6 bg-[#FBF9F5] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#C85A32]" />
+                    <span>Request a Change or Cancellation</span>
+                  </h3>
+                  <p className="text-[11px] text-[#615B52] mt-0.5">
+                    Deadlines: Changes require <strong>48+ hours</strong> notice; cancellations require{' '}
+                    <strong>24+ hours</strong> notice before start time. Approved slots remain reserved
+                    until staff confirm cancellation.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!canRequestChange}
+                    onClick={() => {
+                      setModType(modType === 'CHANGE' ? null : 'CHANGE');
+                      setModError(null);
+                    }}
+                    className="text-xs gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Request Change</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!canRequestCancellation}
+                    onClick={() => {
+                      setModType(modType === 'CANCELLATION' ? null : 'CANCELLATION');
+                      setModError(null);
+                    }}
+                    className="text-xs gap-1.5 text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Request Cancellation</span>
+                  </Button>
+                </div>
+              </div>
+
+              {!canRequestChange && !canRequestCancellation && (
+                <p className="text-[11px] text-[#912018] bg-[#FEF3F2] border border-[#FECDCA] rounded p-2.5">
+                  The online change (48h) and cancellation (24h) deadlines have passed for this event.
+                </p>
+              )}
+
+              {modSuccess && (
+                <Alert variant="success" title="Request Recorded">
+                  {modSuccess}
+                </Alert>
+              )}
+
+              {modError && (
+                <Alert variant="error" title="Unable to Submit">
+                  {modError}
+                </Alert>
+              )}
+
+              {modType && (
+                <form
+                  onSubmit={handleModificationSubmit}
+                  className="p-4 rounded-lg bg-white border border-[#E5DFD5] space-y-3 text-xs"
+                >
+                  <div className="font-semibold text-[#1C1917]">
+                    {modType === 'CHANGE'
+                      ? 'Submit Booking Change Request'
+                      : 'Submit Cancellation Request'}
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">
+                      Registered Email Address (for verification) *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={modEmail}
+                      onChange={(e) => setModEmail(e.target.value)}
+                      placeholder="Enter the email used when submitting this booking"
+                      className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+                    />
+                  </div>
+
+                  {modType === 'CHANGE' && (
+                    <div>
+                      <label className="block font-semibold text-[#1C1917] mb-1">
+                        Requested Changes (new date, time, or attendees) *
+                      </label>
+                      <textarea
+                        required
+                        rows={2}
+                        value={modChanges}
+                        onChange={(e) => setModChanges(e.target.value)}
+                        placeholder="e.g. Move event to 14:00 – 18:00 or update expected attendees to 120."
+                        className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">
+                      Reason *
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      value={modReason}
+                      onChange={(e) => setModReason(e.target.value)}
+                      placeholder="Briefly explain why you are requesting this change or cancellation."
+                      className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setModType(null)}
+                      className="text-xs"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant={modType === 'CANCELLATION' ? 'destructive' : 'primary'}
+                      size="sm"
+                      disabled={modSubmitting}
+                      className="text-xs"
+                    >
+                      {modSubmitting ? 'Submitting...' : 'Notify Staff & Submit'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          {history.length > 0 && (
+            <div className="p-6 bg-white space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#8A8275] flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-[#1A3B2B]" />
+                <span>Preserved Request &amp; Decision History</span>
+              </h3>
+              <ul className="space-y-2 text-xs">
+                {history.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="p-2.5 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#1C1917]">{ev.summary}</span>
+                      {typeof ev.metadata?.reason === 'string' && ev.metadata.reason && (
+                        <p className="text-[11px] text-[#615B52] mt-0.5">
+                          Reason: {ev.metadata.reason}
+                        </p>
+                      )}
+                      {typeof ev.metadata?.requestedChanges === 'string' &&
+                        ev.metadata.requestedChanges && (
+                          <p className="text-[11px] text-[#615B52]">
+                            Requested Changes: {ev.metadata.requestedChanges}
+                          </p>
+                        )}
+                    </div>
+                    <span className="text-[11px] text-[#8A8275] shrink-0">
+                      {formatDateTimeInAppTz(ev.timestamp)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="p-4 bg-[#FBF9F5] flex items-center justify-between">
             <span className="text-[11px] text-[#8A8275]">

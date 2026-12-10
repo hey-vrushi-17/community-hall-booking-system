@@ -8,6 +8,7 @@ import {
   getBookingByReference,
   getAllBookings,
   getUserBookings,
+  getBookingHistoryForTracking,
 } from '@/lib/services/booking-store';
 import { checkSlotAvailability } from '@/lib/services/availability-service';
 import { DatabaseSetupError, getHallById } from '@/lib/services/hall-service';
@@ -226,8 +227,11 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const history = await getBookingHistoryForTracking(booking.id);
+
       return NextResponse.json({
         booking: canViewPrivateDetails ? booking : redactBookingForPublicLookup(booking),
+        history,
       });
     }
 

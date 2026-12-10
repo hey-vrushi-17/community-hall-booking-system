@@ -35,7 +35,9 @@ export function RequestQueueClient({
   const [hallFilter, setHallFilter] = React.useState<string>('ALL');
   const [page, setPage] = React.useState(1);
   const [selectedBooking, setSelectedBooking] = React.useState<Booking | null>(null);
-  const [decisionMode, setDecisionMode] = React.useState<'approve' | 'reject' | 'request_changes' | null>(null);
+  const [decisionMode, setDecisionMode] = React.useState<
+    'approve' | 'reject' | 'request_changes' | 'confirm_cancel' | null
+  >(null);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
 
@@ -443,6 +445,14 @@ export function RequestQueueClient({
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>This booking is confirmed on the calendar.</span>
                     </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDecisionMode('confirm_cancel')}
+                      className="w-full text-xs text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                    >
+                      Confirm Cancellation &amp; Release Slot
+                    </Button>
                     <Button
                       variant="outline"
                       size="sm"
