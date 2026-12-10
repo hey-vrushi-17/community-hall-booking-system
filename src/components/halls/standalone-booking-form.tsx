@@ -125,6 +125,7 @@ export function StandaloneBookingForm({
           requesterPhone,
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
+          estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
         }),
       });
       const data = await res.json();
@@ -385,7 +386,7 @@ export function StandaloneBookingForm({
               <strong className="text-[#1C1917]">₹{feeSummary.baseRentalFee.toLocaleString('en-IN')}</strong>
             </div>
             <div>
-              Refundable Security Deposit:{' '}
+              Refundable Security Deposit (25%, min ₹500):{' '}
               <strong className="text-[#1C1917]">₹{feeSummary.securityDeposit.toLocaleString('en-IN')}</strong>
             </div>
             <div>

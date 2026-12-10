@@ -150,6 +150,7 @@ function BookingRequestFormBody({
           requesterPhone,
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
+          estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
         }),
       });
 
@@ -377,7 +378,7 @@ function BookingRequestFormBody({
               <strong className="text-[#1C1917]">₹{feeSummary.baseRentalFee.toLocaleString('en-IN')}</strong>
             </div>
             <div>
-              Refundable Deposit:{' '}
+              Refundable Deposit (25%, min ₹500):{' '}
               <strong className="text-[#1C1917]">₹{feeSummary.securityDeposit.toLocaleString('en-IN')}</strong>
             </div>
             <div>

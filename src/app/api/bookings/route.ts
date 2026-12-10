@@ -17,7 +17,7 @@ import { getAdminSession } from '@/lib/auth/admin-auth';
 import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
-import { COMPLIANCE_VERSIONS } from '@/lib/config/compliance-config';
+import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -64,6 +64,30 @@ export async function POST(request: NextRequest) {
         {
           error: ruleViolations[0].message,
           issues: ruleViolations.map((v) => ({ path: [v.field], message: v.message })),
+        },
+        { status: 422 }
+      );
+    }
+
+    // Validate price estimate on the server using the hall's stored hourly rate
+    const serverFeeSummary = hall
+      ? calculateBookingFeeSummary(hall.hourlyRate, data.startTime, data.endTime)
+      : null;
+    if (!serverFeeSummary) {
+      return NextResponse.json(
+        { error: 'Unable to calculate booking fee estimate for the selected time slot.' },
+        { status: 422 }
+      );
+    }
+    if (
+      data.estimatedTotal !== undefined &&
+      Math.abs(data.estimatedTotal - serverFeeSummary.estimatedTotalDueOnApproval) > 1
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Submitted price estimate does not match the hall’s stored hourly rate and fee calculation.',
+          expectedFeeSummary: serverFeeSummary,
         },
         { status: 422 }
       );
@@ -145,6 +169,7 @@ export async function POST(request: NextRequest) {
       {
         success: true,
         booking: newBooking,
+        feeSummary: serverFeeSummary,
         message:
           'Booking request successfully submitted. It is now queued for municipal facility review.',
         referenceNumber: newBooking.referenceNumber,
