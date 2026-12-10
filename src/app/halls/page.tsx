@@ -14,11 +14,21 @@ export const metadata: Metadata = {
 export const instant = false;
 
 interface HallsPageProps {
-  searchParams: Promise<{ district?: string; q?: string }>;
+  searchParams: Promise<{
+    district?: string;
+    q?: string;
+    date?: string;
+    capacity?: string;
+    guests?: string;
+    amenities?: string;
+    accessible?: string;
+    sort?: string;
+  }>;
 }
 
 async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
-  const { district, q } = await searchParams;
+  const { district, q, date, capacity, guests, amenities: amenitiesParam, accessible, sort } =
+    await searchParams;
   const { halls, dbError } = await getAllHallsSafe();
   const amenities = getAllAmenities(halls);
   const neighborhoods = getAllNeighborhoods(halls);
@@ -44,6 +54,19 @@ async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
       availableNeighborhoods={neighborhoods}
       initialDistrict={district}
       initialSearch={q}
+      initialDate={date}
+      initialCapacity={capacity}
+      initialGuests={guests}
+      initialAmenities={
+        amenitiesParam
+          ? amenitiesParam
+              .split(',')
+              .map((a) => a.trim())
+              .filter(Boolean)
+          : []
+      }
+      initialAccessibleOnly={accessible === '1' || accessible === 'true'}
+      initialSort={sort}
     />
   );
 }

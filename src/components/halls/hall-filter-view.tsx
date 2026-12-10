@@ -1,12 +1,33 @@
 'use client';
 
 import * as React from 'react';
-import { Search, RotateCcw, Building2, Check, Calendar, AlertCircle, MapPin, GitCompare, X } from 'lucide-react';
+import {
+  Search,
+  RotateCcw,
+  Building2,
+  Check,
+  Calendar,
+  AlertCircle,
+  MapPin,
+  GitCompare,
+  X,
+  Accessibility,
+  ArrowUpDown,
+  Users,
+} from 'lucide-react';
 import { Hall } from '@/types';
 import { HallCard } from './hall-card';
 import { HallCompareModal } from './hall-compare-modal';
 import { Button } from '@/components/ui/button';
 import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
+
+export type HallSortOption =
+  | 'recommended'
+  | 'price_asc'
+  | 'price_desc'
+  | 'capacity_desc'
+  | 'capacity_asc'
+  | 'availability';
 
 export interface HallFilterViewProps {
   initialHalls: Hall[];
@@ -14,6 +35,12 @@ export interface HallFilterViewProps {
   availableNeighborhoods: string[];
   initialDistrict?: string;
   initialSearch?: string;
+  initialDate?: string;
+  initialCapacity?: string;
+  initialGuests?: string;
+  initialAmenities?: string[];
+  initialAccessibleOnly?: boolean;
+  initialSort?: string;
 }
 
 interface HallDateAvailability {
@@ -28,6 +55,12 @@ export function HallFilterView({
   availableNeighborhoods,
   initialDistrict = 'all',
   initialSearch = '',
+  initialDate = '',
+  initialCapacity = 'all',
+  initialGuests = '',
+  initialAmenities = [],
+  initialAccessibleOnly = false,
+  initialSort = 'recommended',
 }: HallFilterViewProps) {
   const districtOptions = React.useMemo(() => {
     const opts = getDistrictOptions(initialHalls);
@@ -52,10 +85,19 @@ export function HallFilterView({
   }, [initialDistrict, districtOptions]);
 
   const [search, setSearch] = React.useState(initialSearch);
-  const [capacityRange, setCapacityRange] = React.useState<string>('all');
+  const [capacityRange, setCapacityRange] = React.useState<string>(initialCapacity || 'all');
+  const [minGuests, setMinGuests] = React.useState<string>(initialGuests || '');
   const [selectedNeighborhood, setSelectedNeighborhood] = React.useState<string>(resolvedInitialDistrict);
-  const [selectedAmenities, setSelectedAmenities] = React.useState<string[]>([]);
-  const [selectedDate, setSelectedDate] = React.useState<string>('');
+  const [selectedAmenities, setSelectedAmenities] = React.useState<string[]>(initialAmenities);
+  const [accessibleOnly, setAccessibleOnly] = React.useState<boolean>(initialAccessibleOnly);
+  const [sortBy, setSortBy] = React.useState<HallSortOption>(
+    (['recommended', 'price_asc', 'price_desc', 'capacity_desc', 'capacity_asc', 'availability'].includes(
+      initialSort
+    )
+      ? initialSort
+      : 'recommended') as HallSortOption
+  );
+  const [selectedDate, setSelectedDate] = React.useState<string>(initialDate || '');
   const [dateAvailability, setDateAvailability] = React.useState<
     Record<string, HallDateAvailability> | null
   >(null);
@@ -76,7 +118,7 @@ export function HallFilterView({
     });
   }, []);
 
-  const handleDateChange = async (newDate: string) => {
+  const handleDateChange = React.useCallback(async (newDate: string) => {
     setSelectedDate(newDate);
     setDateError(null);
     if (!newDate) {
@@ -86,7 +128,9 @@ export function HallFilterView({
 
     setIsCheckingDate(true);
     try {
-      const res = await fetch(`/api/availability?date=${encodeURIComponent(newDate)}`);
+      const res = await fetch(`/api/availability?date=${encodeURIComponent(newDate)}`, {
+        cache: 'no-store',
+      });
       const data = await res.json();
       if (!res.ok) {
         setDateAvailability(null);
@@ -100,7 +144,13 @@ export function HallFilterView({
     } finally {
       setIsCheckingDate(false);
     }
-  };
+  }, []);
+
+  React.useEffect(() => {
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
+      handleDateChange(initialDate);
+    }
+  }, [initialDate, handleDateChange]);
 
   const matchesCapacity = (hallCapacity: number, range: string) => {
     switch (range) {
@@ -126,8 +176,11 @@ export function HallFilterView({
   const resetFilters = () => {
     setSearch('');
     setCapacityRange('all');
+    setMinGuests('');
     setSelectedNeighborhood('all');
     setSelectedAmenities([]);
+    setAccessibleOnly(false);
+    setSortBy('recommended');
     setSelectedDate('');
     setDateAvailability(null);
     setDateError(null);
@@ -142,13 +195,41 @@ export function HallFilterView({
     if (search.trim()) {
       params.set('q', search.trim());
     }
+    if (selectedDate) {
+      params.set('date', selectedDate);
+    }
+    if (capacityRange && capacityRange !== 'all') {
+      params.set('capacity', capacityRange);
+    }
+    if (minGuests.trim() && Number(minGuests) > 0) {
+      params.set('guests', String(Number(minGuests)));
+    }
+    if (selectedAmenities.length > 0) {
+      params.set('amenities', selectedAmenities.join(','));
+    }
+    if (accessibleOnly) {
+      params.set('accessible', '1');
+    }
+    if (sortBy && sortBy !== 'recommended') {
+      params.set('sort', sortBy);
+    }
     const qs = params.toString();
     const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     window.history.replaceState(null, '', nextUrl);
-  }, [selectedNeighborhood, search]);
+  }, [
+    selectedNeighborhood,
+    search,
+    selectedDate,
+    capacityRange,
+    minGuests,
+    selectedAmenities,
+    accessibleOnly,
+    sortBy,
+  ]);
 
   const filteredHalls = React.useMemo(() => {
-    return initialHalls.filter((hall) => {
+    const guestThreshold = Number(minGuests);
+    const filtered = initialHalls.filter((hall) => {
       if (search.trim()) {
         const q = search.toLowerCase().trim();
         const matchesName = hall.name.toLowerCase().includes(q);
@@ -167,8 +248,21 @@ export function HallFilterView({
         return false;
       }
 
+      if (!Number.isNaN(guestThreshold) && guestThreshold > 0 && hall.capacity < guestThreshold) {
+        return false;
+      }
+
       if (selectedNeighborhood !== 'all' && !matchesDistrictFilter(hall, selectedNeighborhood)) {
         return false;
+      }
+
+      if (accessibleOnly) {
+        const hasAccessibility = hall.amenities.some((a) =>
+          /wheelchair|accessible|ramp|lift|elevator|step-free/i.test(a)
+        );
+        if (!hasAccessibility) {
+          return false;
+        }
       }
 
       if (selectedAmenities.length > 0) {
@@ -189,14 +283,64 @@ export function HallFilterView({
 
       return true;
     });
-  }, [initialHalls, search, capacityRange, selectedNeighborhood, selectedAmenities, selectedDate, dateAvailability]);
+
+    const getOperatingSpan = (h: Hall) => {
+      const openH = parseInt(h.operatingHours?.open?.split(':')[0] || '8', 10);
+      const closeH = parseInt(h.operatingHours?.close?.split(':')[0] || '22', 10);
+      return Math.max(0, closeH - openH);
+    };
+
+    const sorted = [...filtered];
+    switch (sortBy) {
+      case 'price_asc':
+        sorted.sort((a, b) => a.hourlyRate - b.hourlyRate);
+        break;
+      case 'price_desc':
+        sorted.sort((a, b) => b.hourlyRate - a.hourlyRate);
+        break;
+      case 'capacity_desc':
+        sorted.sort((a, b) => b.capacity - a.capacity);
+        break;
+      case 'capacity_asc':
+        sorted.sort((a, b) => a.capacity - b.capacity);
+        break;
+      case 'availability':
+        sorted.sort((a, b) => {
+          if (selectedDate && dateAvailability) {
+            const availA = dateAvailability[a.id]?.availableHours ?? -1;
+            const availB = dateAvailability[b.id]?.availableHours ?? -1;
+            if (availB !== availA) return availB - availA;
+          }
+          return getOperatingSpan(b) - getOperatingSpan(a);
+        });
+        break;
+      default:
+        break;
+    }
+
+    return sorted;
+  }, [
+    initialHalls,
+    search,
+    capacityRange,
+    minGuests,
+    selectedNeighborhood,
+    accessibleOnly,
+    selectedAmenities,
+    selectedDate,
+    dateAvailability,
+    sortBy,
+  ]);
 
   const hasActiveFilters =
     search.trim() !== '' ||
     capacityRange !== 'all' ||
+    (minGuests.trim() !== '' && Number(minGuests) > 0) ||
     selectedNeighborhood !== 'all' ||
+    accessibleOnly ||
     selectedAmenities.length > 0 ||
-    selectedDate !== '';
+    selectedDate !== '' ||
+    sortBy !== 'recommended';
 
   const keyAmenities = React.useMemo(() => {
     const preferred = [
@@ -314,6 +458,56 @@ export function HallFilterView({
           </div>
         </div>
 
+        {/* Secondary Controls: Exact Guest Count, Accessibility Toggle & Sort */}
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+          <div className="sm:col-span-4 relative">
+            <Users className="w-3.5 h-3.5 text-[#8A8275] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="number"
+              min={1}
+              max={5000}
+              value={minGuests}
+              onChange={(e) => setMinGuests(e.target.value)}
+              placeholder="Min guest count (e.g. 200)"
+              aria-label="Minimum guest count"
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] placeholder:text-[#8A8275] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
+            />
+          </div>
+
+          <div className="sm:col-span-4">
+            <button
+              type="button"
+              onClick={() => setAccessibleOnly((prev) => !prev)}
+              aria-pressed={accessibleOnly}
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs rounded-md border transition-colors ${
+                accessibleOnly
+                  ? 'bg-[#1A3B2B] text-white border-[#1A3B2B] font-semibold'
+                  : 'bg-[#FBF9F5] text-[#4D4841] border-[#E5DFD5] hover:border-[#1A3B2B]'
+              }`}
+            >
+              <Accessibility className="w-3.5 h-3.5" />
+              <span>Wheelchair / Step-Free Accessible</span>
+            </button>
+          </div>
+
+          <div className="sm:col-span-4 relative">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[#8A8275] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as HallSortOption)}
+              aria-label="Sort halls"
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
+            >
+              <option value="recommended">Sort: Recommended</option>
+              <option value="price_asc">Sort: Price (Low to High)</option>
+              <option value="price_desc">Sort: Price (High to Low)</option>
+              <option value="capacity_desc">Sort: Capacity (Largest First)</option>
+              <option value="capacity_asc">Sort: Capacity (Smallest First)</option>
+              <option value="availability">Sort: Most Availability</option>
+            </select>
+          </div>
+        </div>
+
         {/* Date Filter Status */}
         {isCheckingDate && (
           <div className="mt-3 text-xs text-[#615B52] flex items-center gap-2">
@@ -402,18 +596,86 @@ export function HallFilterView({
           ))}
         </div>
       ) : (
-        <div className="civic-card p-12 text-center bg-white border border-[#E5DFD5]">
-          <div className="w-12 h-12 rounded-full bg-[#F3EFE8] text-[#8A8275] flex items-center justify-center mx-auto mb-4">
+        <div className="civic-card p-10 text-center bg-white border border-[#E5DFD5] space-y-4">
+          <div className="w-12 h-12 rounded-full bg-[#F3EFE8] text-[#8A8275] flex items-center justify-center mx-auto">
             <Building2 className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-[#1C1917] mb-1">
-            No Community Halls Match Your Filter Criteria
-          </h3>
-          <p className="text-xs text-[#615B52] max-w-sm mx-auto mb-6 leading-relaxed">
-            Try choosing another date, adjusting guest capacity, or broadening your city and amenity filters.
-          </p>
+          <div className="space-y-1.5">
+            <h3 className="text-base font-bold text-[#1C1917]">
+              No Community Halls Match Your Filter Criteria
+            </h3>
+            <p className="text-xs text-[#615B52] max-w-md mx-auto leading-relaxed">
+              Try loosening one of your active filters below — such as lowering the minimum guest
+              count, picking another date, or clearing amenity restrictions.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 max-w-lg mx-auto">
+            {search.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>Search: &ldquo;{search.trim()}&rdquo;</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            )}
+            {selectedNeighborhood !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedNeighborhood('all')}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>District: {selectedNeighborhood}</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            )}
+            {minGuests.trim() && Number(minGuests) > 0 && (
+              <button
+                type="button"
+                onClick={() => setMinGuests('')}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>Min Guests: {minGuests}</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            )}
+            {accessibleOnly && (
+              <button
+                type="button"
+                onClick={() => setAccessibleOnly(false)}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>Accessible Only</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            )}
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => handleDateChange('')}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>Date: {selectedDate}</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            )}
+            {selectedAmenities.map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => toggleAmenity(a)}
+                className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] hover:border-[#C85A32]"
+              >
+                <span>{a}</span>
+                <X className="w-3 h-3 text-[#C85A32]" />
+              </button>
+            ))}
+          </div>
+
           <Button variant="outline" size="sm" onClick={resetFilters} className="text-xs">
-            Reset Filters &amp; View All Halls
+            Reset All Filters &amp; View All Halls
           </Button>
         </div>
       )}
