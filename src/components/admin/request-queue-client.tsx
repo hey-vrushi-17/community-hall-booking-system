@@ -35,7 +35,7 @@ export function RequestQueueClient({
   const [hallFilter, setHallFilter] = React.useState<string>('ALL');
   const [page, setPage] = React.useState(1);
   const [selectedBooking, setSelectedBooking] = React.useState<Booking | null>(null);
-  const [decisionMode, setDecisionMode] = React.useState<'approve' | 'reject' | null>(null);
+  const [decisionMode, setDecisionMode] = React.useState<'approve' | 'reject' | 'request_changes' | null>(null);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
 
@@ -407,24 +407,34 @@ export function RequestQueueClient({
                 </span>
 
                 {selectedBooking.status === 'PENDING' ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setDecisionMode('approve')}
+                        className="text-xs gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Approve</span>
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setDecisionMode('reject')}
+                        className="text-xs gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Decline</span>
+                      </Button>
+                    </div>
                     <Button
-                      variant="primary"
+                      variant="outline"
                       size="sm"
-                      onClick={() => setDecisionMode('approve')}
-                      className="text-xs gap-1.5"
+                      onClick={() => setDecisionMode('request_changes')}
+                      className="w-full text-xs text-[#C85A32] border-[#F1CEBF] hover:bg-[#FAEEE8]"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Approve</span>
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setDecisionMode('reject')}
-                      className="text-xs gap-1.5"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Decline</span>
+                      Request Changes &amp; Notify Visitor
                     </Button>
                   </div>
                 ) : selectedBooking.status === 'APPROVED' ? (

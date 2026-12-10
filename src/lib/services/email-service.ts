@@ -1,0 +1,228 @@
+import nodemailer from 'nodemailer';
+import { Booking } from '@/types';
+import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+
+export type BookingEmailEvent =
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'DECLINED'
+  | 'CHANGES_REQUESTED';
+
+export interface EmailDispatchResult {
+  sent: boolean;
+  provider?: 'resend' | 'smtp';
+  reason?: string;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getStatusPageUrl(referenceNumber: string): string {
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') ||
+    'http://localhost:3000';
+  return `${base}/track?ref=${encodeURIComponent(referenceNumber)}`;
+}
+
+function buildBookingEmailContent(
+  event: BookingEmailEvent,
+  booking: Booking,
+  decisionNotes?: string
+): { subject: string; text: string; html: string } {
+  const statusUrl = getStatusPageUrl(booking.referenceNumber);
+  const dateStr = formatDateInAppTz(booking.startTime);
+  const timeRange = `${formatTimeInAppTz(booking.startTime)} – ${formatTimeInAppTz(booking.endTime)} (${getTimezoneLabel()})`;
+  const noteText = decisionNotes?.trim() || booking.decisionNotes?.trim() || '';
+
+  const copyByEvent: Record<
+    BookingEmailEvent,
+    { subjectPrefix: string; heading: string; intro: string; badgeText: string; badgeColor: string }
+  > = {
+    SUBMITTED: {
+      subjectPrefix: 'Booking Request Received',
+      heading: 'Your Booking Request Has Been Received',
+      intro:
+        'Thank you for submitting your community hall reservation request. Your request is currently PENDING administrative review and does not block the date until approved.',
+      badgeText: 'PENDING REVIEW',
+      badgeColor: '#B45309',
+    },
+    APPROVED: {
+      subjectPrefix: 'Booking Request Approved',
+      heading: 'Your Booking Request Has Been Approved',
+      intro:
+        'Good news! Municipal facility staff have approved your community hall reservation request. Your date and time slot are now confirmed on the schedule.',
+      badgeText: 'APPROVED',
+      badgeColor: '#1A3B2B',
+    },
+    DECLINED: {
+      subjectPrefix: 'Booking Request Declined',
+      heading: 'Your Booking Request Was Declined',
+      intro:
+        'Municipal facility staff have reviewed and declined your community hall reservation request. Please review the staff notes below for details.',
+      badgeText: 'DECLINED',
+      badgeColor: '#B42318',
+    },
+    CHANGES_REQUESTED: {
+      subjectPrefix: 'Changes Requested for Booking',
+      heading: 'Staff Requested Changes to Your Booking Request',
+      intro:
+        'Municipal facility staff have reviewed your request and asked for changes or additional details before a final decision can be made.',
+      badgeText: 'CHANGES REQUESTED',
+      badgeColor: '#C85A32',
+    },
+  };
+
+  const meta = copyByEvent[event];
+  const subject = `${meta.subjectPrefix} — ${booking.referenceNumber} (${booking.hallName})`;
+
+  const textLines = [
+    `Hello ${booking.requesterName},`,
+    '',
+    meta.intro,
+    '',
+    `Request Reference: ${booking.referenceNumber}`,
+    `Venue: ${booking.hallName}`,
+    `Event: ${booking.eventName}`,
+    `Date: ${dateStr}`,
+    `Time: ${timeRange}`,
+    ...(noteText ? ['', `Staff Notes: ${noteText}`] : []),
+    '',
+    `Check Request Status: ${statusUrl}`,
+    '',
+    '— CivicSpaces Municipal Facilities Division',
+  ];
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <div style="margin-bottom: 16px;">
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: ${meta.badgeColor}; color: #FFFFFF; font-size: 11px; font-weight: bold; letter-spacing: 0.05em;">
+          ${meta.badgeText}
+        </span>
+      </div>
+      <h2 style="margin: 0 0 12px; font-size: 20px; color: #1C1917;">${escapeHtml(meta.heading)}</h2>
+      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #4D4841;">
+        Hello ${escapeHtml(booking.requesterName)},<br/><br/>
+        ${escapeHtml(meta.intro)}
+      </p>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 16px; margin-bottom: 18px; font-size: 13px;">
+        <p style="margin: 0 0 6px;"><strong>Reference Number:</strong> <code style="background: #F3EFE8; padding: 2px 6px; border-radius: 4px;">${escapeHtml(booking.referenceNumber)}</code></p>
+        <p style="margin: 0 0 6px;"><strong>Venue:</strong> ${escapeHtml(booking.hallName || 'Community Hall')}</p>
+        <p style="margin: 0 0 6px;"><strong>Event:</strong> ${escapeHtml(booking.eventName)}</p>
+        <p style="margin: 0 0 6px;"><strong>Date:</strong> ${escapeHtml(dateStr)}</p>
+        <p style="margin: 0;"><strong>Time:</strong> ${escapeHtml(timeRange)}</p>
+        ${
+          noteText
+            ? `<p style="margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #E5DFD5;"><strong>Staff Notes:</strong><br/>${escapeHtml(noteText)}</p>`
+            : ''
+        }
+      </div>
+      <div style="margin-bottom: 20px;">
+        <a href="${escapeHtml(statusUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+          View Request Status
+        </a>
+      </div>
+      <p style="margin: 0; font-size: 11px; color: #8A8275;">
+        If the button does not work, copy and paste this link: ${escapeHtml(statusUrl)}
+      </p>
+    </div>
+  `.trim();
+
+  return {
+    subject,
+    text: textLines.join('\n'),
+    html,
+  };
+}
+
+/**
+ * Sends a booking lifecycle notification email using server-side environment variables
+ * (supports Resend via RESEND_API_KEY or SMTP via SMTP_HOST/SMTP_USER/SMTP_PASS).
+ */
+export async function sendBookingNotificationEmail(
+  event: BookingEmailEvent,
+  booking: Booking,
+  decisionNotes?: string
+): Promise<EmailDispatchResult> {
+  if (!booking.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const { subject, text, html } = buildBookingEmailContent(event, booking, decisionNotes);
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [booking.requesterEmail],
+          subject,
+          text,
+          html,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        console.error('Resend email error:', res.status, body);
+        return { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+      }
+      return { sent: true, provider: 'resend' };
+    } catch (err) {
+      console.error('Resend email exception:', err);
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      });
+      await transporter.sendMail({
+        from: fromAddress,
+        to: booking.requesterEmail,
+        subject,
+        text,
+        html,
+      });
+      return { sent: true, provider: 'smtp' };
+    } catch (err) {
+      console.error('SMTP email exception:', err);
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    console.info(
+      `[EmailService] Skipped ${event} email to ${booking.requesterEmail} (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS in server env).`
+    );
+  }
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}

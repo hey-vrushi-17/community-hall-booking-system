@@ -18,6 +18,7 @@ import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
+import { sendBookingNotificationEmail } from '@/lib/services/email-service';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -165,11 +166,14 @@ export async function POST(request: NextRequest) {
       // Non-blocking: booking submission succeeds even if optional compliance migration is not yet applied
     }
 
+    const emailResult = await sendBookingNotificationEmail('SUBMITTED', newBooking);
+
     return NextResponse.json(
       {
         success: true,
         booking: newBooking,
         feeSummary: serverFeeSummary,
+        emailNotification: emailResult,
         message:
           'Booking request successfully submitted. It is now queued for municipal facility review.',
         referenceNumber: newBooking.referenceNumber,

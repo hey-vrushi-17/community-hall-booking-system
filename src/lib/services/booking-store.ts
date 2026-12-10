@@ -855,6 +855,85 @@ class BookingDataStore {
     return { success: true, booking };
   }
 
+  public async requestBookingChanges(
+    bookingId: string,
+    reviewedBy: string,
+    decisionNotes: string,
+    reviewerId?: string | null
+  ): Promise<{ success: boolean; booking?: Booking; error?: string }> {
+    const booking = await this.getBookingById(bookingId);
+    if (!booking) {
+      return { success: false, error: 'Booking request not found' };
+    }
+
+    if (booking.status === 'CANCELLED') {
+      return {
+        success: false,
+        error: 'Cannot request changes on a cancelled booking request.',
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const notes = decisionNotes.trim();
+
+    if (isSupabaseConfigured()) {
+      const supabase = await getTrustedServerClient();
+      if (!supabase) {
+        return { success: false, error: 'Supabase client is unavailable.' };
+      }
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({
+          status: 'PENDING',
+          reviewed_by: toNullableUuid(reviewerId),
+          reviewed_at: nowIso,
+          decision_notes: notes,
+          updated_at: nowIso,
+        })
+        .eq('id', bookingId)
+        .select('*, halls(name)')
+        .single();
+
+      if (error || !data) {
+        return {
+          success: false,
+          error: `Failed to record change request in database: ${error?.message || 'Unknown error'}`,
+        };
+      }
+
+      await this.recordAuditEvent({
+        actorId: toNullableUuid(reviewerId),
+        actorEmail: reviewedBy,
+        action: 'REQUEST_BOOKING_CHANGES',
+        entityType: 'Booking',
+        entityId: booking.id,
+        summary: `Staff requested changes for booking request ${booking.referenceNumber}`,
+        metadata: { notes, hallId: booking.hallId },
+      });
+
+      return { success: true, booking: mapBookingFromDb(data as unknown as DatabaseBookingRow) };
+    }
+
+    booking.status = 'PENDING';
+    booking.reviewedBy = reviewedBy;
+    booking.reviewedAt = nowIso;
+    booking.decisionNotes = notes;
+    booking.updatedAt = nowIso;
+
+    await this.recordAuditEvent({
+      actorId: toNullableUuid(reviewerId),
+      actorEmail: reviewedBy,
+      action: 'REQUEST_BOOKING_CHANGES',
+      entityType: 'Booking',
+      entityId: booking.id,
+      summary: `Staff requested changes for booking request ${booking.referenceNumber}`,
+      metadata: { notes, hallId: booking.hallId },
+    });
+
+    return { success: true, booking };
+  }
+
   public async getAdminDashboardSummary(): Promise<AdminDashboardSummary> {
     const [allBookings, allMaintenance, allHalls] = await Promise.all([
       this.getAllBookings(),
@@ -1380,6 +1459,12 @@ export const rejectBooking = (
   decisionNotes?: string,
   reviewerId?: string | null
 ) => bookingStore.rejectBooking(bookingId, reviewedBy, decisionNotes, reviewerId);
+export const requestBookingChanges = (
+  bookingId: string,
+  reviewedBy: string,
+  decisionNotes: string,
+  reviewerId?: string | null
+) => bookingStore.requestBookingChanges(bookingId, reviewedBy, decisionNotes, reviewerId);
 export const getAdminDashboardSummary = () => bookingStore.getAdminDashboardSummary();
 export const createMaintenanceWindow = (
   data: {

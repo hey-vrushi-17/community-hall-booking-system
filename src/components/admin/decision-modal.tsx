@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 
+type DecisionMode = 'approve' | 'reject' | 'request_changes';
+
 interface DecisionModalProps {
   booking: Booking | null;
-  mode: 'approve' | 'reject' | null;
+  mode: DecisionMode | null;
   onClose: () => void;
   onSuccess: (updatedBooking: Booking) => void;
 }
@@ -21,11 +23,12 @@ function DecisionFormBody({
   onSuccess,
 }: {
   booking: Booking;
-  mode: 'approve' | 'reject';
+  mode: DecisionMode;
   onClose: () => void;
   onSuccess: (updatedBooking: Booking) => void;
 }) {
   const isApprove = mode === 'approve';
+  const isRequestChanges = mode === 'request_changes';
   const [decisionNotes, setDecisionNotes] = React.useState(
     isApprove ? 'Approved by municipal facility administrator. Requirements verified.' : ''
   );
@@ -41,6 +44,8 @@ function DecisionFormBody({
 
     const endpoint = isApprove
       ? `/api/admin/bookings/${booking.id}/approve`
+      : isRequestChanges
+      ? `/api/admin/bookings/${booking.id}/request-changes`
       : `/api/admin/bookings/${booking.id}/reject`;
 
     try {
@@ -149,6 +154,8 @@ function DecisionFormBody({
           placeholder={
             isApprove
               ? 'e.g. Approved. Verified room setup and capacity requirements.'
+              : isRequestChanges
+              ? 'e.g. Please confirm revised guest count or adjust end time to 21:30...'
               : 'e.g. Facility reserved for scheduled maintenance, or event exceeds hall capacity...'
           }
           className="w-full text-xs p-2.5 rounded-md border border-[#E5DFD5] bg-white text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B] focus:border-[#1A3B2B]"
@@ -168,7 +175,7 @@ function DecisionFormBody({
         </Button>
         <Button
           type="submit"
-          variant={isApprove ? 'primary' : 'destructive'}
+          variant={isApprove ? 'primary' : isRequestChanges ? 'secondary' : 'destructive'}
           size="sm"
           disabled={isSubmitting}
           className="text-xs"
@@ -177,6 +184,8 @@ function DecisionFormBody({
             ? 'Processing...'
             : isApprove
             ? 'Confirm Official Approval'
+            : isRequestChanges
+            ? 'Send Change Request'
             : 'Confirm Rejection'}
         </Button>
       </div>
@@ -193,12 +202,19 @@ export function DecisionModal({
   if (!booking || !mode) return null;
 
   const isApprove = mode === 'approve';
+  const isRequestChanges = mode === 'request_changes';
 
   return (
     <Modal
       isOpen={Boolean(mode)}
       onClose={onClose}
-      title={isApprove ? 'Approve Booking Request' : 'Decline Booking Request'}
+      title={
+        isApprove
+          ? 'Approve Booking Request'
+          : isRequestChanges
+          ? 'Request Changes from Visitor'
+          : 'Decline Booking Request'
+      }
       description={`Reference: ${booking.referenceNumber} • ${booking.hallName || 'Community Hall'}`}
       maxWidth="lg"
     >

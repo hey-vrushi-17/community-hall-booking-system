@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { approveBookingWithConcurrencyCheck, getBookingById } from '@/lib/services/booking-store';
+import { sendBookingNotificationEmail } from '@/lib/services/email-service';
 
 export async function POST(
   request: NextRequest,
@@ -48,9 +49,14 @@ export async function POST(
       );
     }
 
+    const emailResult = result.booking
+      ? await sendBookingNotificationEmail('APPROVED', result.booking, decisionNotes)
+      : { sent: false, reason: 'BOOKING_MISSING' };
+
     return NextResponse.json({
       success: true,
       booking: result.booking,
+      emailNotification: emailResult,
       message: `Booking request ${booking.referenceNumber} has been officially approved.`,
     });
   } catch (err: unknown) {
