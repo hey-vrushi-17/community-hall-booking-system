@@ -209,24 +209,29 @@ export async function checkSlotAvailability(
   };
 }
 
+interface ScheduleRange {
+  startMs: number;
+  endMs: number;
+  title: string;
+}
+
+export interface DayAvailabilitySummary {
+  date: string;
+  status: 'OPEN' | 'PARTIAL' | 'UNAVAILABLE';
+  availableHours: number;
+  bookedHours: number;
+  maintenanceHours: number;
+  totalHours: number;
+}
+
 /**
- * Generates an hourly schedule breakdown for a hall on a specific local date (YYYY-MM-DD).
+ * Fetches approved booking and active maintenance intervals for a hall within [rangeStart, rangeEnd].
  */
-export async function getDaySchedule(hallId: string, dateStr: string): Promise<TimeSlot[]> {
-  const hall = await getHallById(hallId);
-  if (!hall) {
-    return [];
-  }
-
-  const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
-  const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
-
-  const dayStart = zonedLocalToUtcDate(dateStr, '00:00');
-  const dayEnd = zonedLocalToUtcDate(dateStr, '23:59');
-
-  let approvedRanges: { startMs: number; endMs: number; title: string }[] = [];
-  let maintRanges: { startMs: number; endMs: number; title: string }[] = [];
-
+async function fetchScheduleRanges(
+  hallId: string,
+  rangeStart: Date,
+  rangeEnd: Date
+): Promise<{ approvedRanges: ScheduleRange[]; maintRanges: ScheduleRange[] }> {
   if (isSupabaseConfigured()) {
     const adminClient = createAdminClient();
     if (adminClient) {
@@ -236,15 +241,15 @@ export async function getDaySchedule(hallId: string, dateStr: string): Promise<T
           .select('event_name, start_time, end_time')
           .eq('hall_id', hallId)
           .eq('status', 'APPROVED')
-          .lt('start_time', dayEnd.toISOString())
-          .gt('end_time', dayStart.toISOString()),
+          .lt('start_time', rangeEnd.toISOString())
+          .gt('end_time', rangeStart.toISOString()),
         adminClient
           .from('maintenance_windows')
           .select('title, start_time, end_time')
           .eq('hall_id', hallId)
           .in('status', ['SCHEDULED', 'IN_PROGRESS'])
-          .lt('start_time', dayEnd.toISOString())
-          .gt('end_time', dayStart.toISOString()),
+          .lt('start_time', rangeEnd.toISOString())
+          .gt('end_time', rangeStart.toISOString()),
       ]);
 
       if (bError) {
@@ -254,78 +259,94 @@ export async function getDaySchedule(hallId: string, dateStr: string): Promise<T
         throw new DatabaseSetupError(`Maintenance schedule query failed: ${mError.message}`, mError.code);
       }
 
-      approvedRanges = (bData || []).map((b) => ({
-        startMs: new Date(b.start_time).getTime(),
-        endMs: new Date(b.end_time).getTime(),
-        title: b.event_name,
-      }));
-      maintRanges = (mData || []).map((m) => ({
-        startMs: new Date(m.start_time).getTime(),
-        endMs: new Date(m.end_time).getTime(),
-        title: m.title,
-      }));
-    } else {
-      const publicClient = createPublicClient();
-      if (!publicClient) {
-        throw new DatabaseSetupError('Supabase client is unavailable.');
+      return {
+        approvedRanges: (bData || []).map((b) => ({
+          startMs: new Date(b.start_time).getTime(),
+          endMs: new Date(b.end_time).getTime(),
+          title: b.event_name,
+        })),
+        maintRanges: (mData || []).map((m) => ({
+          startMs: new Date(m.start_time).getTime(),
+          endMs: new Date(m.end_time).getTime(),
+          title: m.title,
+        })),
+      };
+    }
+
+    const publicClient = createPublicClient();
+    if (!publicClient) {
+      throw new DatabaseSetupError('Supabase client is unavailable.');
+    }
+    const { data: scheduleRows, error: rpcError } = await publicClient.rpc(
+      'get_public_hall_schedule',
+      {
+        p_hall_id: hallId,
+        p_day_start: rangeStart.toISOString(),
+        p_day_end: rangeEnd.toISOString(),
       }
-      const { data: scheduleRows, error: rpcError } = await publicClient.rpc(
-        'get_public_hall_schedule',
-        {
-          p_hall_id: hallId,
-          p_day_start: dayStart.toISOString(),
-          p_day_end: dayEnd.toISOString(),
-        }
+    );
+
+    if (rpcError) {
+      throw new DatabaseSetupError(
+        `Supabase schedule RPC failed (${rpcError.code || 'DB_ERROR'}): ${rpcError.message}`,
+        rpcError.code || 'DB_ERROR'
       );
+    }
 
-      if (rpcError) {
-        throw new DatabaseSetupError(
-          `Supabase schedule RPC failed (${rpcError.code || 'DB_ERROR'}): ${rpcError.message}`,
-          rpcError.code || 'DB_ERROR'
-        );
-      }
-
-      const entries = (scheduleRows || []) as PublicScheduleEntry[];
-      approvedRanges = entries
+    const entries = (scheduleRows || []) as PublicScheduleEntry[];
+    return {
+      approvedRanges: entries
         .filter((e) => e.kind === 'APPROVED_BOOKING')
         .map((e) => ({
           startMs: new Date(e.start_time).getTime(),
           endMs: new Date(e.end_time).getTime(),
           title: e.title,
-        }));
-      maintRanges = entries
+        })),
+      maintRanges: entries
         .filter((e) => e.kind === 'MAINTENANCE_WINDOW')
         .map((e) => ({
           startMs: new Date(e.start_time).getTime(),
           endMs: new Date(e.end_time).getTime(),
           title: e.title,
-        }));
-    }
-  } else {
-    const [allBookings, allMaintenance] = await Promise.all([
-      getBookingsForHall(hallId),
-      getMaintenanceForHall(hallId),
-    ]);
+        })),
+    };
+  }
 
-    approvedRanges = allBookings
+  const [allBookings, allMaintenance] = await Promise.all([
+    getBookingsForHall(hallId),
+    getMaintenanceForHall(hallId),
+  ]);
+
+  const startMs = rangeStart.getTime();
+  const endMs = rangeEnd.getTime();
+
+  return {
+    approvedRanges: allBookings
       .filter((b) => b.status === 'APPROVED')
       .map((b) => ({
         startMs: new Date(b.startTime).getTime(),
         endMs: new Date(b.endTime).getTime(),
         title: b.eventName,
       }))
-      .filter((r) => r.startMs < dayEnd.getTime() && r.endMs > dayStart.getTime());
-
-    maintRanges = allMaintenance
+      .filter((r) => r.startMs < endMs && r.endMs > startMs),
+    maintRanges: allMaintenance
       .filter((m) => m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS')
       .map((m) => ({
         startMs: new Date(m.startTime).getTime(),
         endMs: new Date(m.endTime).getTime(),
         title: m.title,
       }))
-      .filter((r) => r.startMs < dayEnd.getTime() && r.endMs > dayStart.getTime());
-  }
+      .filter((r) => r.startMs < endMs && r.endMs > startMs),
+  };
+}
 
+function buildDaySlots(
+  dateStr: string,
+  openHour: number,
+  closeHour: number,
+  approvedRanges: ScheduleRange[],
+  maintRanges: ScheduleRange[]
+): TimeSlot[] {
   const slots: TimeSlot[] = [];
 
   for (let hour = openHour; hour < closeHour; hour++) {
@@ -370,6 +391,85 @@ export async function getDaySchedule(hallId: string, dateStr: string): Promise<T
   }
 
   return slots;
+}
+
+/**
+ * Generates an hourly schedule breakdown for a hall on a specific local date (YYYY-MM-DD).
+ */
+export async function getDaySchedule(hallId: string, dateStr: string): Promise<TimeSlot[]> {
+  const hall = await getHallById(hallId);
+  if (!hall) {
+    return [];
+  }
+
+  const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
+  const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
+
+  const dayStart = zonedLocalToUtcDate(dateStr, '00:00');
+  const dayEnd = zonedLocalToUtcDate(dateStr, '23:59');
+
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, dayStart, dayEnd);
+  return buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+}
+
+/**
+ * Computes per-day availability status for an entire month (YYYY-MM) for the live calendar.
+ */
+export async function getMonthAvailabilitySummary(
+  hallId: string,
+  yearMonth: string
+): Promise<Record<string, DayAvailabilitySummary>> {
+  const hall = await getHallById(hallId);
+  if (!hall) {
+    return {};
+  }
+
+  const [yearStr, monthStr] = yearMonth.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  if (!year || !month || month < 1 || month > 12) {
+    return {};
+  }
+
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const firstDateStr = `${yearStr}-${monthStr.padStart(2, '0')}-01`;
+  const lastDateStr = `${yearStr}-${monthStr.padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+
+  const monthStart = zonedLocalToUtcDate(firstDateStr, '00:00');
+  const monthEnd = zonedLocalToUtcDate(lastDateStr, '23:59');
+
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, monthStart, monthEnd);
+
+  const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
+  const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
+
+  const result: Record<string, DayAvailabilitySummary> = {};
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${yearStr}-${monthStr.padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const slots = buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+    const availableHours = slots.filter((s) => s.isAvailable).length;
+    const bookedHours = slots.filter((s) => s.conflictReason === 'APPROVED_BOOKING').length;
+    const maintenanceHours = slots.filter((s) => s.conflictReason === 'MAINTENANCE_WINDOW').length;
+    const totalHours = slots.length;
+
+    const status: DayAvailabilitySummary['status'] =
+      availableHours === 0
+        ? 'UNAVAILABLE'
+        : bookedHours === 0 && maintenanceHours === 0
+        ? 'OPEN'
+        : 'PARTIAL';
+
+    result[dateStr] = {
+      date: dateStr,
+      status,
+      availableHours,
+      bookedHours,
+      maintenanceHours,
+      totalHours,
+    };
+  }
+
+  return result;
 }
 
 /**

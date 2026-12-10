@@ -15,20 +15,69 @@ export interface AvailabilityCheckerProps {
   onSelectSlot?: (date: string, startTime: string, endTime: string) => void;
 }
 
+interface MonthDaySummary {
+  date: string;
+  status: 'OPEN' | 'PARTIAL' | 'UNAVAILABLE';
+  availableHours: number;
+  bookedHours: number;
+  maintenanceHours: number;
+  totalHours: number;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
 export function AvailabilityChecker({
   hallId,
   hallName,
   initialDate,
   onSelectSlot,
 }: AvailabilityCheckerProps) {
+  const todayStr = React.useMemo(() => getAppTodayDateString(), []);
   const [selectedDate, setSelectedDate] = React.useState<string>(
-    () => initialDate || getAppTodayDateString()
+    () => initialDate || todayStr
   );
+  const [viewMonth, setViewMonth] = React.useState<string>(() =>
+    (initialDate || todayStr).slice(0, 7)
+  );
+  const [monthDays, setMonthDays] = React.useState<Record<string, MonthDaySummary>>({});
+  const [isMonthLoading, setIsMonthLoading] = React.useState<boolean>(true);
   const [slots, setSlots] = React.useState<TimeSlot[]>([]);
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [reloadTick, setReloadTick] = React.useState(0);
+
+  React.useEffect(() => {
+    if (selectedDate && selectedDate.slice(0, 7) !== viewMonth) {
+      setViewMonth(selectedDate.slice(0, 7));
+    }
+  }, [selectedDate, viewMonth]);
+
+  React.useEffect(() => {
+    let active = true;
+    async function loadMonth() {
+      setIsMonthLoading(true);
+      try {
+        const res = await fetch(
+          `/api/availability?hallId=${encodeURIComponent(hallId)}&month=${encodeURIComponent(viewMonth)}`,
+          { cache: 'no-store' }
+        );
+        const data = await res.json();
+        if (!active) return;
+        if (res.ok && data.days) {
+          setMonthDays(data.days);
+        }
+      } catch {
+        // Keep existing calendar grid if network hiccups
+      } finally {
+        if (active) setIsMonthLoading(false);
+      }
+    }
+    loadMonth();
+    return () => {
+      active = false;
+    };
+  }, [hallId, viewMonth, reloadTick]);
 
   React.useEffect(() => {
     if (!selectedDate) return;
@@ -38,7 +87,10 @@ export function AvailabilityChecker({
       setIsLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/availability?hallId=${encodeURIComponent(hallId)}&date=${encodeURIComponent(selectedDate)}`);
+        const res = await fetch(
+          `/api/availability?hallId=${encodeURIComponent(hallId)}&date=${encodeURIComponent(selectedDate)}`,
+          { cache: 'no-store' }
+        );
         const data = await res.json();
         if (!active) return;
         if (!res.ok) {
@@ -62,6 +114,37 @@ export function AvailabilityChecker({
       active = false;
     };
   }, [hallId, selectedDate, reloadTick]);
+
+  const handleMonthStep = (delta: number) => {
+    const [y, m] = viewMonth.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    const nextYm = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    setViewMonth(nextYm);
+  };
+
+  const calendarCells = React.useMemo(() => {
+    const [y, m] = viewMonth.split('-').map(Number);
+    const firstWeekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells: Array<{ day: number | null; dateStr: string | null }> = [];
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push({ day: null, dateStr: null });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${viewMonth}-${String(day).padStart(2, '0')}`;
+      cells.push({ day, dateStr });
+    }
+    return cells;
+  }, [viewMonth]);
+
+  const viewMonthLabel = React.useMemo(() => {
+    const [y, m] = viewMonth.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  }, [viewMonth]);
 
   const handleDateStep = (days: number) => {
     try {
@@ -142,6 +225,112 @@ export function AvailabilityChecker({
           {notice ||
             'A submitted request is not an approved booking. Only confirmed administrative approvals and scheduled maintenance windows block availability.'}
         </Alert>
+      </div>
+
+      {/* Live Monthly Availability Calendar */}
+      <div className="mb-6 rounded-xl border border-[#E5DFD5] bg-[#FBF9F5] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleMonthStep(-1)}
+              aria-label="Previous Month"
+              className="p-1.5 rounded border border-[#E5DFD5] bg-white text-[#615B52] hover:text-[#1A3B2B] hover:bg-[#EBF3EE] transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-sm font-bold text-[#1C1917] min-w-[140px] text-center">
+              {viewMonthLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleMonthStep(1)}
+              aria-label="Next Month"
+              className="p-1.5 rounded border border-[#E5DFD5] bg-white text-[#615B52] hover:text-[#1A3B2B] hover:bg-[#EBF3EE] transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            {isMonthLoading && (
+              <span className="text-[11px] text-[#615B52] ml-1">Syncing Supabase…</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#615B52]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#1A3B2B]" />
+              Open
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#C85A32]" />
+              Partial / Maintenance
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#B42318]" />
+              Unavailable
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#8A8275] pt-1">
+          {WEEKDAYS.map((wd) => (
+            <div key={wd} className="py-1">
+              {wd}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {calendarCells.map((cell, idx) => {
+            if (!cell.day || !cell.dateStr) {
+              return <div key={`empty-${idx}`} className="h-10 sm:h-11" />;
+            }
+
+            const info = monthDays[cell.dateStr];
+            const isPast = cell.dateStr < todayStr;
+            const isSelected = cell.dateStr === selectedDate;
+            const status = info?.status || 'OPEN';
+
+            const statusClasses = isPast
+              ? 'bg-[#F3EFE8]/60 text-[#A8A095] border-transparent cursor-not-allowed'
+              : status === 'UNAVAILABLE'
+              ? 'bg-[#FEF3F2] text-[#912018] border-[#FECDCA] hover:border-[#B42318]'
+              : status === 'PARTIAL'
+              ? 'bg-[#FAEEE8] text-[#9A3412] border-[#F1CEBF] hover:border-[#C85A32]'
+              : 'bg-white text-[#1C1917] border-[#E5DFD5] hover:border-[#1A3B2B] hover:bg-[#EBF3EE]/50';
+
+            return (
+              <button
+                key={cell.dateStr}
+                type="button"
+                disabled={isPast}
+                onClick={() => setSelectedDate(cell.dateStr!)}
+                title={
+                  isPast
+                    ? 'Past date'
+                    : info
+                    ? `${cell.dateStr}: ${info.availableHours}/${info.totalHours} hrs open (${info.bookedHours} booked, ${info.maintenanceHours} maintenance)`
+                    : cell.dateStr
+                }
+                className={`h-10 sm:h-11 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center transition-all ${statusClasses} ${
+                  isSelected ? 'ring-2 ring-[#1A3B2B] ring-offset-1 border-[#1A3B2B]' : ''
+                }`}
+              >
+                <span>{cell.day}</span>
+                {!isPast && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                      status === 'UNAVAILABLE'
+                        ? 'bg-[#B42318]'
+                        : status === 'PARTIAL'
+                        ? 'bg-[#C85A32]'
+                        : 'bg-[#1A3B2B]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {!isLoading && !error && slots.length > 0 && (

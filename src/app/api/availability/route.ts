@@ -3,6 +3,7 @@ import {
   checkSlotAvailability,
   getDaySchedule,
   getHallsAvailabilityForDate,
+  getMonthAvailabilitySummary,
 } from '@/lib/services/availability-service';
 import { DatabaseSetupError } from '@/lib/services/hall-service';
 import { availabilityQuerySchema } from '@/lib/validation/booking-schema';
@@ -15,8 +16,24 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const hallId = searchParams.get('hallId');
     const date = searchParams.get('date');
+    const month = searchParams.get('month');
     const startTime = searchParams.get('startTime') || undefined;
     const endTime = searchParams.get('endTime') || undefined;
+
+    // Monthly live calendar summary for a hall (YYYY-MM)
+    if (hallId && month && /^\d{4}-\d{2}$/.test(month)) {
+      const days = await getMonthAvailabilitySummary(hallId, month);
+      return NextResponse.json(
+        {
+          hallId,
+          month,
+          timezone: APP_TIMEZONE_LABEL,
+          days,
+          dataSource: isSupabaseConfigured() ? 'LIVE_DATABASE' : 'ISOLATED_SAMPLE_STORE',
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
 
     // Directory-level date availability query (all active halls for a given date)
     if (!hallId && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
