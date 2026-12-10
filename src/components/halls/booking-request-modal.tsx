@@ -3,13 +3,14 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { Clock, CheckCircle2, Copy, ExternalLink, UserCheck, LogIn } from 'lucide-react';
-import { Hall } from '@/types';
+import { Hall, UploadedBookingDocument } from '@/types';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
+import { DocumentUploadField } from './document-upload-field';
 import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
@@ -56,6 +57,7 @@ function BookingRequestFormBody({
   });
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
+  const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
@@ -151,6 +153,7 @@ function BookingRequestFormBody({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          documents,
         }),
       });
 
@@ -363,6 +366,8 @@ function BookingRequestFormBody({
           helperText="Audio/visual technicians and kitchen access require administrative pre-clearance."
         />
       </div>
+
+      <DocumentUploadField documents={documents} onChange={setDocuments} />
 
       {feeSummary && (
         <div className="p-3.5 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-1.5">

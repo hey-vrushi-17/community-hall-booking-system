@@ -12,7 +12,7 @@ import {
   ChevronRight,
   AlertTriangle,
 } from 'lucide-react';
-import { Booking, Hall } from '@/types';
+import { Booking, Hall, UploadedBookingDocument } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DecisionModal } from './decision-modal';
@@ -39,7 +39,29 @@ export function RequestQueueClient({
     'approve' | 'reject' | 'request_changes' | 'confirm_cancel' | null
   >(null);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
+  const [selectedDocs, setSelectedDocs] = React.useState<UploadedBookingDocument[]>([]);
   const tzLabel = getTimezoneLabel();
+
+  React.useEffect(() => {
+    if (!selectedBooking) {
+      setSelectedDocs([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/bookings/documents?bookingId=${encodeURIComponent(selectedBooking.id)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active) setSelectedDocs(data?.documents || []);
+      })
+      .catch(() => {
+        if (active) setSelectedDocs([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedBooking]);
 
   const filteredBookings = React.useMemo(() => {
     return bookings.filter((b) => {
@@ -399,6 +421,32 @@ export function RequestQueueClient({
                     <p className="p-2 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-[#1C1917] mt-1">
                       {selectedBooking.decisionNotes}
                     </p>
+                  </div>
+                )}
+
+                {selectedDocs.length > 0 && (
+                  <div>
+                    <span className="text-[11px] text-[#8A8275] block font-semibold uppercase mb-1">
+                      Supporting Documents ({selectedDocs.length})
+                    </span>
+                    <ul className="space-y-1">
+                      {selectedDocs.map((doc) => (
+                        <li key={doc.id}>
+                          <a
+                            href={`/api/bookings/documents?bookingId=${encodeURIComponent(selectedBooking.id)}&path=${encodeURIComponent(doc.path)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 p-2 rounded bg-[#FBF9F5] border border-[#E5DFD5] hover:border-[#1A3B2B] text-xs text-[#1A3B2B] font-medium"
+                          >
+                            <span className="truncate flex items-center gap-1.5">
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                              {doc.name}
+                            </span>
+                            <span className="text-[10px] text-[#615B52] shrink-0">Download</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>

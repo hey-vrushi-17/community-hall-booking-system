@@ -46,6 +46,19 @@ export const bookingFormSchema = z
     }),
     marketingOptIn: z.boolean().optional().default(false),
     estimatedTotal: z.coerce.number().nonnegative().optional(),
+    documents: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          name: z.string().min(1).max(160),
+          path: z.string().startsWith('submissions/'),
+          size: z.number().positive().max(5 * 1024 * 1024),
+          mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+        })
+      )
+      .max(3, 'Maximum 3 documents per booking')
+      .optional()
+      .default([]),
   })
   .refine(
     (data) => {

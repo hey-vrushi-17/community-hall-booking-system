@@ -4,12 +4,13 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn } from 'lucide-react';
-import { Hall } from '@/types';
+import { Hall, UploadedBookingDocument } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
+import { DocumentUploadField } from './document-upload-field';
 import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
@@ -47,6 +48,7 @@ export function StandaloneBookingForm({
   });
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
+  const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -126,6 +128,7 @@ export function StandaloneBookingForm({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          documents,
         }),
       });
       const data = await res.json();
@@ -370,6 +373,8 @@ export function StandaloneBookingForm({
           onChange={handleChange}
           placeholder="Microphone setup, stage chairs, accessibility accommodations..."
         />
+
+        <DocumentUploadField documents={documents} onChange={setDocuments} />
       </div>
 
       {feeSummary && (

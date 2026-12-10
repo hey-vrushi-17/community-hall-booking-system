@@ -5,6 +5,7 @@ import {
   BookingStatus,
   AdminDashboardSummary,
   HallUtilization,
+  UploadedBookingDocument,
 } from '@/types';
 import {
   INITIAL_SAMPLE_BOOKINGS,
@@ -438,14 +439,34 @@ class BookingDataStore {
             attendees: insertPayload.expected_attendees,
             startTime: startDateTime,
             endTime: endDateTime,
+            documents: data.documents || [],
           },
         });
+        created.documents = data.documents || [];
         return created;
       }
 
       const { error } = await supabase.from('bookings').insert(insertPayload);
       if (error) {
         throw new Error(`Database error saving booking request: ${error.message}`);
+      }
+
+      if (data.documents && data.documents.length > 0) {
+        await this.recordAuditEvent({
+          actorId: null,
+          actorEmail: insertPayload.requester_email,
+          action: 'SUBMIT_BOOKING_REQUEST',
+          entityType: 'Booking',
+          entityId: generatedId,
+          summary: `Booking request ${referenceNumber} submitted for ${hallName}`,
+          metadata: {
+            eventName: insertPayload.event_name,
+            attendees: insertPayload.expected_attendees,
+            startTime: startDateTime,
+            endTime: endDateTime,
+            documents: data.documents,
+          },
+        });
       }
 
       const nowIso = new Date().toISOString();
@@ -471,6 +492,7 @@ class BookingDataStore {
         decisionNotes: null,
         createdAt: nowIso,
         updatedAt: nowIso,
+        documents: data.documents || [],
       };
     }
 
@@ -1102,6 +1124,26 @@ class BookingDataStore {
     return { success: true, booking };
   }
 
+  public async getBookingDocuments(bookingId: string): Promise<UploadedBookingDocument[]> {
+    const all = await this.getAuditEvents();
+    const docs: UploadedBookingDocument[] = [];
+    for (const ev of all) {
+      if (
+        ev.entityType === 'Booking' &&
+        ev.entityId === bookingId &&
+        ev.action === 'SUBMIT_BOOKING_REQUEST' &&
+        Array.isArray(ev.metadata?.documents)
+      ) {
+        for (const item of ev.metadata.documents as UploadedBookingDocument[]) {
+          if (item && typeof item.path === 'string' && typeof item.name === 'string') {
+            docs.push(item);
+          }
+        }
+      }
+    }
+    return docs;
+  }
+
   public async getBookingHistoryForTracking(bookingId: string): Promise<AuditEvent[]> {
     const all = await this.getAuditEvents();
     return all
@@ -1658,6 +1700,8 @@ export const confirmBookingCancellation = (
 ) => bookingStore.confirmBookingCancellation(bookingId, reviewedBy, decisionNotes, reviewerId);
 export const getBookingHistoryForTracking = (bookingId: string) =>
   bookingStore.getBookingHistoryForTracking(bookingId);
+export const getBookingDocuments = (bookingId: string) =>
+  bookingStore.getBookingDocuments(bookingId);
 export const getAdminDashboardSummary = () => bookingStore.getAdminDashboardSummary();
 export const createMaintenanceWindow = (
   data: {

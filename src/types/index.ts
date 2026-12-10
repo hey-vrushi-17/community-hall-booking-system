@@ -13,6 +13,7 @@ export interface User {
   role: Role;
   createdAt: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export interface Hall {
@@ -40,6 +41,14 @@ export interface Hall {
     close: string;
     days: string;
   };
+}
+
+export interface UploadedBookingDocument {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  mimeType: string;
 }
 
 export interface Booking {
@@ -73,6 +82,7 @@ export interface Booking {
   
   createdAt: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export interface MaintenanceWindow {
@@ -87,6 +97,7 @@ export interface MaintenanceWindow {
   createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export interface AuditEvent {
@@ -123,6 +134,7 @@ export interface CookiePreferences {
   marketing: boolean;
   version: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export interface ConsentRecord {
@@ -156,6 +168,7 @@ export interface DataDeletionRequest {
   anonymizedRecordsCount: number;
   createdAt: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export type BreachSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -185,6 +198,7 @@ export interface BreachIncident {
   reportedBy: string;
   createdAt: string;
   updatedAt: string;
+  documents?: UploadedBookingDocument[];
 }
 
 export interface BookingFeeSummary {
