@@ -10,6 +10,8 @@ import {
   ChevronRight,
   Info,
   AlertTriangle,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import { Suspense } from 'react';
 import { DatabaseSetupError, getHallBySlug } from '@/lib/services/hall-service';
@@ -85,6 +87,10 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
     alt: hall.name,
     credit: 'Civic Venues',
   };
+
+  const mapQuery = encodeURIComponent(`${hall.name}, ${hall.address}`);
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
+  const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${mapQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
 
   return (
     <div className="py-8 md:py-12">
@@ -215,8 +221,39 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
 
           <div className="space-y-6">
             <div className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">
-              <h3 className="text-base font-bold text-[#1C1917]">Facility Location &amp; Access</h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#C85A32]" />
+                  <span>Facility Location &amp; Access</span>
+                </h3>
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A3B2B] hover:underline"
+                >
+                  <span>Directions</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              <div className="rounded-lg overflow-hidden border border-[#E5DFD5] bg-[#F3EFE8] aspect-16/10">
+                <iframe
+                  title={`Map location for ${hall.name}`}
+                  src={googleMapsEmbedUrl}
+                  className="w-full h-full border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allowFullScreen
+                />
+              </div>
+
               <div className="space-y-2.5 text-xs text-[#615B52]">
+                <p>
+                  <strong>Area &amp; District:</strong>
+                  <br />
+                  {hall.location} · {hall.neighborhood}
+                </p>
                 <p>
                   <strong>Physical Address:</strong>
                   <br />
@@ -233,6 +270,16 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
                   {hall.operatingHours.days}
                 </p>
               </div>
+
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-semibold bg-[#1A3B2B] text-white hover:bg-[#142E21] transition-colors"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>Open Location in Google Maps</span>
+              </a>
             </div>
 
             <div className="civic-card p-6 bg-[#F5F2EB] border border-[#E5DFD5] space-y-3">

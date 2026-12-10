@@ -1,6 +1,6 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck } from 'lucide-react';
+import { Users, MapPin, CheckCircle, ArrowRight, Clock, CalendarCheck, Navigation } from 'lucide-react';
 import { Hall } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,8 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
     url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
     alt: hall.name,
   };
+
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hall.name}, ${hall.address}`)}`;
 
   return (
     <article className="civic-card relative flex flex-col h-full overflow-hidden group border border-[#E5DFD5] hover:border-[#1A3B2B]/35 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 rounded-2xl">
@@ -52,12 +54,28 @@ export function HallCard({ hall, dateContext }: HallCardProps) {
       </div>
 
       <div className="p-5 flex-1 flex flex-col">
-        <div className="flex items-center gap-1.5 text-xs text-[#615B52] mb-1.5">
-          <MapPin className="w-3.5 h-3.5 text-[#C85A32] shrink-0" />
-          <span>{hall.location}</span>
-          <span>•</span>
-          <span>{hall.neighborhood}</span>
+        <div className="flex items-center justify-between gap-2 text-xs text-[#615B52] mb-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <MapPin className="w-3.5 h-3.5 text-[#C85A32] shrink-0" />
+            <span className="truncate">{hall.location}</span>
+            <span>•</span>
+            <span className="shrink-0">{hall.neighborhood}</span>
+          </div>
+          <a
+            href={googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`View ${hall.name} on Google Maps`}
+            className="relative z-10 inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A3B2B] hover:underline shrink-0"
+          >
+            <Navigation className="w-3 h-3" />
+            <span>Map</span>
+          </a>
         </div>
+
+        <p className="text-[11px] text-[#8A8275] truncate mb-2">
+          {hall.address}
+        </p>
 
         <h3 className="font-display text-lg font-semibold text-[#1C1917] tracking-tight group-hover:text-[#1A3B2B] transition-colors mb-2 leading-snug">
           <Link href={`/halls/${hall.slug}`} className="focus:outline-none after:absolute after:inset-0">
