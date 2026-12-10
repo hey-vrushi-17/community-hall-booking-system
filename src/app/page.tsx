@@ -411,8 +411,12 @@ export default async function HomePage() {
                 </div>
                 <span>
                   <strong>Phone:</strong>{' '}
-                  <a href="tel:+918123624522" className="hover:text-[#1A3B2B] transition-colors block">+91 81236 24522</a>
-                  <a href="tel:+919880762623" className="hover:text-[#1A3B2B] transition-colors block">+91 98807 62623</a>
+                  <a href={`tel:${SITE_CONFIG.supportPhone.replace(/\s+/g, '')}`} className="hover:text-[#1A3B2B] transition-colors block">
+                    {SITE_CONFIG.supportPhone}
+                  </a>
+                  <a href={`tel:${SITE_CONFIG.supportPhone2.replace(/\s+/g, '')}`} className="hover:text-[#1A3B2B] transition-colors block">
+                    {SITE_CONFIG.supportPhone2}
+                  </a>
                 </span>
               </div>
               <div className="flex items-center gap-3">
@@ -421,7 +425,9 @@ export default async function HomePage() {
                 </div>
                 <span>
                   <strong>Email:</strong>{' '}
-                  <a href="mailto:vrushijain1008@gmail.com" className="hover:text-[#1A3B2B] transition-colors break-all">vrushijain1008@gmail.com</a>
+                  <a href={`mailto:${SITE_CONFIG.supportEmail}`} className="hover:text-[#1A3B2B] transition-colors break-all">
+                    {SITE_CONFIG.supportEmail}
+                  </a>
                 </span>
               </div>
               <div className="flex items-center gap-3">

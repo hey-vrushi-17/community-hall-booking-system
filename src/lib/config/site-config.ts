@@ -26,13 +26,13 @@ export const SITE_CONFIG = {
     'Facilities Coordination Desk (Configured in Environment)',
   supportPhone:
     process.env.NEXT_PUBLIC_SUPPORT_PHONE?.trim() ||
-    '+91 81236 24522 / +91 98807 62623',
+    '+91 98000 00001',
   supportPhone2:
     process.env.NEXT_PUBLIC_SUPPORT_PHONE2?.trim() ||
-    '+91 98807 62623',
+    '+91 98000 00002',
   supportEmail:
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() ||
-    'vrushijain1008@gmail.com',
+    'support.civicspaces@example.com',
   supportHours:
     process.env.NEXT_PUBLIC_SUPPORT_HOURS?.trim() ||
     'Monday – Friday, 9:00 AM – 5:00 PM',
