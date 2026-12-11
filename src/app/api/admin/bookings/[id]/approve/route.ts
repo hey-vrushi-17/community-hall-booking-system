@@ -85,6 +85,8 @@ export async function POST(
       emailNotification: emailResult,
       message: emailResult.sent
         ? `Booking request ${booking.referenceNumber} approved and confirmation email sent.`
+        : emailResult.reason === 'EMAIL_NOT_CONFIGURED'
+        ? `Booking request ${booking.referenceNumber} approved. Email not sent because RESEND_API_KEY / SMTP credentials are not configured on the server.`
         : `Booking request ${booking.referenceNumber} approved, but email delivery failed (${emailResult.reason || 'error'}).`,
     });
   } catch (err: unknown) {

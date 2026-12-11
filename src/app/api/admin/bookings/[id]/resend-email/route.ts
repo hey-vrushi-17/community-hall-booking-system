@@ -68,13 +68,18 @@ export async function POST(
         // Non-blocking
       }
 
+      const friendlyError =
+        emailResult.reason === 'EMAIL_NOT_CONFIGURED'
+          ? `Email service is not configured. Add RESEND_API_KEY (or SMTP_HOST, SMTP_USER, SMTP_PASS) and EMAIL_FROM to your server environment variables, then redeploy. The booking remains ${booking.status}.`
+          : `Email delivery failed (${emailResult.reason || 'provider error'}). The booking remains ${booking.status}.`;
+
       return NextResponse.json(
         {
           success: false,
           emailNotification: emailResult,
-          error: `Email delivery failed (${emailResult.reason || 'check server email credentials'}). The booking remains ${booking.status}.`,
+          error: friendlyError,
         },
-        { status: 502 }
+        { status: emailResult.reason === 'EMAIL_NOT_CONFIGURED' ? 503 : 502 }
       );
     }
 
