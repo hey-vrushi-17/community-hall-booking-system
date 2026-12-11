@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
-import { approveBookingWithConcurrencyCheck, getBookingById } from '@/lib/services/booking-store';
+import {
+  approveBookingWithConcurrencyCheck,
+  bookingStore,
+  getBookingById,
+} from '@/lib/services/booking-store';
 import { sendBookingNotificationEmail } from '@/lib/services/email-service';
 
 export async function POST(
@@ -53,11 +57,33 @@ export async function POST(
       ? await sendBookingNotificationEmail('APPROVED', result.booking, decisionNotes)
       : { sent: false, reason: 'BOOKING_MISSING' };
 
+    if (result.booking && !emailResult.sent) {
+      try {
+        await bookingStore.recordAuditEvent({
+          actorId: session.user.id || null,
+          actorEmail: session.user.email,
+          action: 'EMAIL_DELIVERY_FAILED',
+          entityType: 'Booking',
+          entityId: result.booking.id,
+          summary: `Approval email delivery failed for ${result.booking.referenceNumber} (${emailResult.reason || 'UNKNOWN_ERROR'})`,
+          metadata: {
+            event: 'APPROVED',
+            reason: emailResult.reason || 'UNKNOWN_ERROR',
+            provider: emailResult.provider || null,
+          },
+        });
+      } catch {
+        // Non-blocking: booking remains approved
+      }
+    }
+
     return NextResponse.json({
       success: true,
       booking: result.booking,
       emailNotification: emailResult,
-      message: `Booking request ${booking.referenceNumber} has been officially approved.`,
+      message: emailResult.sent
+        ? `Booking request ${booking.referenceNumber} approved and confirmation email sent.`
+        : `Booking request ${booking.referenceNumber} approved, but email delivery failed (${emailResult.reason || 'error'}).`,
     });
   } catch (err: unknown) {
     console.error('Admin approval error:', err);

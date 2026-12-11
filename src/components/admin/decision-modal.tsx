@@ -9,11 +9,17 @@ import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/ut
 
 type DecisionMode = 'approve' | 'reject' | 'request_changes' | 'confirm_cancel';
 
+interface EmailNotificationInfo {
+  sent: boolean;
+  provider?: string;
+  reason?: string;
+}
+
 interface DecisionModalProps {
   booking: Booking | null;
   mode: DecisionMode | null;
   onClose: () => void;
-  onSuccess: (updatedBooking: Booking) => void;
+  onSuccess: (updatedBooking: Booking, emailNotification?: EmailNotificationInfo) => void;
 }
 
 function DecisionFormBody({
@@ -25,7 +31,7 @@ function DecisionFormBody({
   booking: Booking;
   mode: DecisionMode;
   onClose: () => void;
-  onSuccess: (updatedBooking: Booking) => void;
+  onSuccess: (updatedBooking: Booking, emailNotification?: EmailNotificationInfo) => void;
 }) {
   const isApprove = mode === 'approve';
   const isRequestChanges = mode === 'request_changes';
@@ -76,7 +82,7 @@ function DecisionFormBody({
         return;
       }
 
-      onSuccess(data.booking);
+      onSuccess(data.booking, data.emailNotification);
       onClose();
     } catch {
       setConflictError('Network error while processing administrative decision.');

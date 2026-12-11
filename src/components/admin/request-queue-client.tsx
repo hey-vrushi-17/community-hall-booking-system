@@ -11,6 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
+  Mail,
+  Loader2,
 } from 'lucide-react';
 import { Booking, Hall, UploadedBookingDocument } from '@/types';
 import { Badge } from '@/components/ui/badge';
@@ -39,10 +41,16 @@ export function RequestQueueClient({
     'approve' | 'reject' | 'request_changes' | 'confirm_cancel' | null
   >(null);
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
+  const [feedbackVariant, setFeedbackVariant] = React.useState<'success' | 'warning'>('success');
   const [selectedDocs, setSelectedDocs] = React.useState<UploadedBookingDocument[]>([]);
+  const [resendState, setResendState] = React.useState<{
+    status: 'idle' | 'loading' | 'success' | 'error';
+    message?: string;
+  }>({ status: 'idle' });
   const tzLabel = getTimezoneLabel();
 
   React.useEffect(() => {
+    setResendState({ status: 'idle' });
     if (!selectedBooking) {
       setSelectedDocs([]);
       return;
@@ -115,27 +123,86 @@ export function RequestQueueClient({
     });
   }, [bookings, selectedBooking]);
 
-  const handleDecisionSuccess = (updated: Booking) => {
+  const handleDecisionSuccess = (
+    updated: Booking,
+    emailNotification?: { sent: boolean; provider?: string; reason?: string }
+  ) => {
     setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
     setSelectedBooking(updated);
-    setFeedbackMessage(
-      `Booking ${updated.referenceNumber} status successfully updated to ${updated.status}.`
-    );
-    setTimeout(() => setFeedbackMessage(null), 5000);
+    if (emailNotification && !emailNotification.sent) {
+      setFeedbackVariant('warning');
+      setFeedbackMessage(
+        `Booking ${updated.referenceNumber} is saved as ${updated.status}, but email delivery failed (${emailNotification.reason || 'check server email config'}). Use "Resend Notification Email" below to retry.`
+      );
+      setResendState({
+        status: 'error',
+        message: `Email failed (${emailNotification.reason || 'check server config'}). Booking remains ${updated.status}.`,
+      });
+    } else {
+      setFeedbackVariant('success');
+      setFeedbackMessage(
+        emailNotification?.sent
+          ? `Booking ${updated.referenceNumber} updated to ${updated.status} and notification email sent.`
+          : `Booking ${updated.referenceNumber} status successfully updated to ${updated.status}.`
+      );
+      if (emailNotification?.sent) {
+        setResendState({
+          status: 'success',
+          message: `Notification email sent (${emailNotification.provider || 'email'}).`,
+        });
+      }
+    }
+    setTimeout(() => setFeedbackMessage(null), 7000);
+  };
+
+  const handleResendEmail = async (bookingId: string) => {
+    setResendState({ status: 'loading' });
+    try {
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/resend-email`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setResendState({
+          status: 'error',
+          message: data.error || 'Email delivery failed. Booking status remains unchanged.',
+        });
+        return;
+      }
+      setResendState({
+        status: 'success',
+        message: data.message || 'Notification email resent successfully.',
+      });
+    } catch {
+      setResendState({
+        status: 'error',
+        message: 'Network error while resending email. Booking status remains unchanged.',
+      });
+    }
   };
 
   return (
     <div className="space-y-6">
       {feedbackMessage && (
-        <div className="p-3 bg-[#EBF3EE] border border-[#CDE3D5] text-[#1A3B2B] rounded-md text-xs font-semibold flex items-center justify-between">
+        <div
+          className={`p-3 rounded-md text-xs font-semibold flex items-center justify-between gap-3 border ${
+            feedbackVariant === 'warning'
+              ? 'bg-[#FAEEE8] border-[#F1CEBF] text-[#9A3412]'
+              : 'bg-[#EBF3EE] border-[#CDE3D5] text-[#1A3B2B]'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {feedbackVariant === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
             <span>{feedbackMessage}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedbackMessage(null)}
-            className="text-xs text-[#1A3B2B] hover:underline"
+            className="text-xs underline shrink-0"
           >
             Dismiss
           </button>
@@ -493,6 +560,40 @@ export function RequestQueueClient({
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>This booking is confirmed on the calendar.</span>
                     </div>
+
+                    <div className="p-2.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] space-y-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={resendState.status === 'loading'}
+                        onClick={() => handleResendEmail(selectedBooking.id)}
+                        className="w-full text-xs gap-1.5"
+                      >
+                        {resendState.status === 'loading' ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Sending Approval Email...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Resend Approval Email</span>
+                          </>
+                        )}
+                      </Button>
+                      {resendState.status === 'success' && resendState.message && (
+                        <p className="text-[11px] text-[#1A3B2B] font-medium">
+                          {resendState.message}
+                        </p>
+                      )}
+                      {resendState.status === 'error' && resendState.message && (
+                        <p className="text-[11px] text-[#B42318] font-medium">
+                          {resendState.message}
+                        </p>
+                      )}
+                    </div>
+
                     <Button
                       variant="outline"
                       size="sm"
