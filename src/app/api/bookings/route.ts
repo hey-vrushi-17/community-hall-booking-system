@@ -4,6 +4,7 @@ import {
   validateBookingBusinessRules,
 } from '@/lib/validation/booking-schema';
 import {
+  bookingStore,
   createBookingRequest,
   getBookingByReference,
   getAllBookings,
@@ -19,7 +20,7 @@ import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
-import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import { sendBookingReceiptEmail } from '@/lib/services/email-service';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -167,7 +168,26 @@ export async function POST(request: NextRequest) {
       // Non-blocking: booking submission succeeds even if optional compliance migration is not yet applied
     }
 
-    const emailResult = await sendBookingNotificationEmail('SUBMITTED', newBooking);
+    const emailResult = await sendBookingReceiptEmail(newBooking, hall);
+    if (!emailResult.sent) {
+      try {
+        await bookingStore.recordAuditEvent({
+          actorId: userId,
+          actorEmail: data.requesterEmail,
+          action: 'EMAIL_DELIVERY_FAILED',
+          entityType: 'Booking',
+          entityId: newBooking.id,
+          summary: `Receipt email delivery failed for ${newBooking.referenceNumber} (${emailResult.reason || 'UNKNOWN_ERROR'})`,
+          metadata: {
+            event: 'RECEIPT_SUBMITTED',
+            reason: emailResult.reason || 'UNKNOWN_ERROR',
+            provider: emailResult.provider || null,
+          },
+        });
+      } catch {
+        // Non-blocking: keep booking record
+      }
+    }
 
     return NextResponse.json(
       {

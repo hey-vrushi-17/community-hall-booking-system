@@ -5,7 +5,8 @@ import {
   bookingStore,
   getBookingById,
 } from '@/lib/services/booking-store';
-import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import { getHallById } from '@/lib/services/hall-service';
+import { sendBookingReceiptEmail } from '@/lib/services/email-service';
 
 export async function POST(
   request: NextRequest,
@@ -53,8 +54,9 @@ export async function POST(
       );
     }
 
+    const hall = result.booking ? await getHallById(result.booking.hallId) : null;
     const emailResult = result.booking
-      ? await sendBookingNotificationEmail('APPROVED', result.booking, decisionNotes)
+      ? await sendBookingReceiptEmail(result.booking, hall, decisionNotes)
       : { sent: false, reason: 'BOOKING_MISSING' };
 
     if (result.booking && !emailResult.sent) {

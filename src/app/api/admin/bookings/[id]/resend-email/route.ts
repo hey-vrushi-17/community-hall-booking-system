@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { bookingStore, getBookingById } from '@/lib/services/booking-store';
-import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import { getHallById } from '@/lib/services/hall-service';
+import {
+  sendBookingNotificationEmail,
+  sendBookingReceiptEmail,
+} from '@/lib/services/email-service';
 
 export async function POST(
   _request: NextRequest,
@@ -25,19 +29,25 @@ export async function POST(
       );
     }
 
-    if (booking.status !== 'APPROVED' && booking.status !== 'REJECTED') {
+    if (booking.status === 'CANCELLED') {
       return NextResponse.json(
-        { error: 'Only approved or declined bookings can have decision emails resent.' },
+        { error: 'Cancelled bookings cannot have receipts resent.' },
         { status: 422 }
       );
     }
 
-    const event = booking.status === 'APPROVED' ? 'APPROVED' : 'DECLINED';
-    const emailResult = await sendBookingNotificationEmail(
-      event,
-      booking,
-      booking.decisionNotes || undefined
-    );
+    const event =
+      booking.status === 'APPROVED'
+        ? 'APPROVED_RECEIPT'
+        : booking.status === 'PENDING'
+        ? 'PENDING_RECEIPT'
+        : 'DECLINED';
+
+    const hall = await getHallById(booking.hallId);
+    const emailResult =
+      booking.status === 'REJECTED'
+        ? await sendBookingNotificationEmail('DECLINED', booking, booking.decisionNotes || undefined)
+        : await sendBookingReceiptEmail(booking, hall, booking.decisionNotes || undefined);
 
     if (!emailResult.sent) {
       try {

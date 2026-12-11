@@ -1,6 +1,11 @@
 import nodemailer from 'nodemailer';
-import { Booking } from '@/types';
+import { Booking, Hall } from '@/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+import {
+  buildBookingReceiptData,
+  generateReceiptPdfBuffer,
+  getSecureReceiptUrl,
+} from '@/lib/services/receipt-service';
 
 export type BookingEmailEvent =
   | 'SUBMITTED'
@@ -224,6 +229,182 @@ export async function sendBookingNotificationEmail(
       `[EmailService] Skipped ${event} email to ${booking.requesterEmail} (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS in server env).`
     );
   }
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
+
+/**
+ * Sends a booking receipt email with itemized charges, payment status/method,
+ * secure printable receipt link, and PDF attachment.
+ */
+export async function sendBookingReceiptEmail(
+  booking: Booking,
+  hall?: Hall | null,
+  decisionNotes?: string
+): Promise<EmailDispatchResult> {
+  if (!booking.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const receipt = buildBookingReceiptData(booking, hall);
+  const secureReceiptUrl = getSecureReceiptUrl(booking, 'html');
+  const statusUrl = getStatusPageUrl(booking.referenceNumber);
+  const pdfBuffer = Buffer.from(await generateReceiptPdfBuffer(receipt));
+  const pdfFilename = `Receipt-${booking.referenceNumber}.pdf`;
+
+  const isConfirmed = booking.status === 'APPROVED';
+  const subject = isConfirmed
+    ? `Booking Confirmation & Receipt — ${receipt.referenceNumber} (${receipt.hallName})`
+    : `Booking Request Receipt — ${receipt.referenceNumber} (${receipt.hallName})`;
+
+  const text = [
+    `Hello ${receipt.customerName},`,
+    '',
+    isConfirmed
+      ? 'Your hall booking is confirmed. Your official receipt is attached as a PDF and summarized below.'
+      : 'Thank you for submitting your hall booking request. Your itemized receipt is attached as a PDF and summarized below.',
+    '',
+    `Booking Reference: ${receipt.referenceNumber}`,
+    `Customer Name: ${receipt.customerName}`,
+    `Hall Name: ${receipt.hallName}`,
+    `Hall Address: ${receipt.hallAddress}`,
+    `Event Date: ${receipt.eventDate}`,
+    `Event Time: ${receipt.eventTimeRange}`,
+    `Duration: ${receipt.durationHours} hour(s)`,
+    '',
+    'Itemized Charges:',
+    `- Base Rental (${receipt.durationHours}h x Rs. ${receipt.hourlyRate.toLocaleString('en-IN')}/hr): Rs. ${receipt.baseRentalFee.toLocaleString('en-IN')}`,
+    `- Refundable Security Deposit (25%, min Rs. 500): Rs. ${receipt.securityDeposit.toLocaleString('en-IN')}`,
+    `Total Amount: Rs. ${receipt.totalAmount.toLocaleString('en-IN')}`,
+    `Payment Status: ${receipt.paymentStatus}`,
+    `Payment Method: ${receipt.paymentMethod}`,
+    ...(decisionNotes ? ['', `Staff Notes: ${decisionNotes}`] : []),
+    '',
+    `View / Print Receipt (Secure Link): ${secureReceiptUrl}`,
+    `Track Request Status: ${statusUrl}`,
+    '',
+    '— CivicSpaces Municipal Facilities Division',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <div style="margin-bottom: 14px;">
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: ${isConfirmed ? '#1A3B2B' : '#B45309'}; color: #FFFFFF; font-size: 11px; font-weight: bold;">
+          ${isConfirmed ? 'CONFIRMED BOOKING RECEIPT' : 'BOOKING REQUEST RECEIPT'}
+        </span>
+      </div>
+      <h2 style="margin: 0 0 10px; font-size: 20px; color: #1C1917;">
+        ${isConfirmed ? 'Booking Confirmed — Official Receipt' : 'Booking Request Received — Receipt'}
+      </h2>
+      <p style="margin: 0 0 16px; font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(receipt.customerName)}, your PDF receipt is attached to this email.
+      </p>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 13px;">
+        <p style="margin: 0 0 6px;"><strong>Booking Reference:</strong> <code>${escapeHtml(receipt.referenceNumber)}</code></p>
+        <p style="margin: 0 0 6px;"><strong>Customer Name:</strong> ${escapeHtml(receipt.customerName)}</p>
+        <p style="margin: 0 0 6px;"><strong>Hall Name:</strong> ${escapeHtml(receipt.hallName)}</p>
+        <p style="margin: 0 0 6px;"><strong>Hall Address:</strong> ${escapeHtml(receipt.hallAddress)}</p>
+        <p style="margin: 0 0 6px;"><strong>Event Date &amp; Time:</strong> ${escapeHtml(receipt.eventDate)} • ${escapeHtml(receipt.eventTimeRange)}</p>
+        <p style="margin: 0;"><strong>Duration:</strong> ${receipt.durationHours} hour(s)</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 13px;">
+        <div style="font-weight: bold; margin-bottom: 8px; color: #1A3B2B;">Itemized Charges</div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+          <span>Base Rental (${receipt.durationHours}h × ₹${receipt.hourlyRate.toLocaleString('en-IN')}/hr)</span>
+          <strong>₹${receipt.baseRentalFee.toLocaleString('en-IN')}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+          <span>Refundable Security Deposit (25%, min ₹500)</span>
+          <strong>₹${receipt.securityDeposit.toLocaleString('en-IN')}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding-top: 8px; border-top: 1px solid #E5DFD5; font-size: 14px;">
+          <strong>Total Amount</strong>
+          <strong style="color: #1A3B2B;">₹${receipt.totalAmount.toLocaleString('en-IN')}</strong>
+        </div>
+        <p style="margin: 10px 0 4px; font-size: 12px; color: #4D4841;"><strong>Payment Status:</strong> ${escapeHtml(receipt.paymentStatus)}</p>
+        <p style="margin: 0; font-size: 12px; color: #4D4841;"><strong>Payment Method:</strong> ${escapeHtml(receipt.paymentMethod)}</p>
+        ${decisionNotes ? `<p style="margin: 10px 0 0; font-size: 12px; color: #4D4841;"><strong>Staff Notes:</strong> ${escapeHtml(decisionNotes)}</p>` : ''}
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="${escapeHtml(secureReceiptUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+          View / Print Receipt
+        </a>
+        <a href="${escapeHtml(statusUrl)}" style="display: inline-block; background: #FFFFFF; color: #1A3B2B; border: 1px solid #1A3B2B; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+          Track Request Status
+        </a>
+      </div>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [booking.requesterEmail],
+          subject,
+          text,
+          html,
+          attachments: [
+            {
+              filename: pdfFilename,
+              content: pdfBuffer.toString('base64'),
+            },
+          ],
+        }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: fromAddress,
+        to: booking.requesterEmail,
+        subject,
+        text,
+        html,
+        attachments: [
+          {
+            filename: pdfFilename,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
 

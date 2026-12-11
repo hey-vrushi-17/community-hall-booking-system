@@ -573,15 +573,23 @@ export function RequestQueueClient({
                         {resendState.status === 'loading' ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Sending Approval Email...</span>
+                            <span>Sending Receipt Email...</span>
                           </>
                         ) : (
                           <>
                             <Mail className="w-3.5 h-3.5" />
-                            <span>Resend Approval Email</span>
+                            <span>Resend Receipt Email</span>
                           </>
                         )}
                       </Button>
+                      <a
+                        href={`/api/bookings/${encodeURIComponent(selectedBooking.id)}/receipt?format=pdf`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block text-center text-[11px] font-semibold text-[#1A3B2B] hover:underline pt-0.5"
+                      >
+                        Download PDF Receipt
+                      </a>
                       {resendState.status === 'success' && resendState.message && (
                         <p className="text-[11px] text-[#1A3B2B] font-medium">
                           {resendState.message}
