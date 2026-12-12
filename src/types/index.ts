@@ -207,7 +207,8 @@ export interface AuditEvent {
     | 'DocumentTemplate'
     | 'StaffTask'
     | 'SupportTicket'
-    | 'Settings';
+    | 'Settings'
+    | 'VenueVerification';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -576,5 +577,22 @@ export interface SystemSettings {
   sendFeedbackInvitations: boolean;
   generalPolicyNotes: string;
   updatedBy?: string;
+  updatedAt: string;
+}
+
+export type VenueVerificationStatus = 'VERIFIED' | 'NEEDS_UPDATE' | 'UNVERIFIED';
+
+export interface VenueVerificationRecord {
+  hallId: string;
+  hallName: string;
+  addressVerified: boolean;
+  ratesVerified: boolean;
+  amenitiesVerified: boolean;
+  accessibilityVerified: boolean;
+  photosVerified: boolean;
+  status: VenueVerificationStatus;
+  notes?: string | null;
+  verifiedBy: string;
+  verifiedAt: string;
   updatedAt: string;
 }

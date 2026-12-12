@@ -23,6 +23,8 @@ import {
   getAvailableEquipmentForHall,
   getAvailableRoomLayoutsForHall,
 } from '@/lib/config/equipment-catalog';
+import { getVenueVerificationForHall } from '@/lib/services/venue-verification-store';
+import { formatDateInAppTz } from '@/lib/utils/timezone';
 
 export const instant = false;
 
@@ -85,6 +87,8 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
   if (!hall) {
     notFound();
   }
+
+  const verification = await getVenueVerificationForHall(hall.id);
 
   const primaryImage = hall.images[0] || {
     url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
@@ -182,6 +186,23 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
               {hall.isActive ? 'Active Public Facility' : 'Archived'}
             </span>
           </div>
+        </div>
+
+        <div className="p-3 rounded-md bg-[#EBF3EE] border border-[#CDE3D5] text-xs text-[#1A3B2B] flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 font-medium">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            {verification ? (
+              <span>
+                <strong>Venue Data {verification.status === 'VERIFIED' ? 'Verified' : 'Reviewed'}:</strong>{' '}
+                Address, rates, amenities, accessibility, and photos last verified on{' '}
+                <strong>{formatDateInAppTz(verification.verifiedAt)}</strong>.
+              </span>
+            ) : (
+              <span>
+                <strong>Venue Data Review:</strong> Facility details are maintained by CivicSpaces staff (pending initial verification stamp).
+              </span>
+            )}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

@@ -24,6 +24,7 @@ import {
   ListChecks,
   LifeBuoy,
   Settings,
+  ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -56,6 +57,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/halls',
       label: 'Facility Halls',
       icon: Building,
+    },
+    {
+      href: '/admin/verification',
+      label: 'Venue QA',
+      icon: ShieldCheck,
     },
     {
       href: '/admin/templates',
