@@ -29,7 +29,7 @@ import {
   getAllHallsAdmin,
   getHallById,
 } from './hall-service';
-import { zonedLocalToUtcIso } from '@/lib/utils/timezone';
+import { getDatePartInAppTz, zonedLocalToUtcIso } from '@/lib/utils/timezone';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -1721,6 +1721,24 @@ class BookingDataStore {
 
     return count;
   }
+
+  public async findDuplicateUserBookings(params: {
+    hallId: string;
+    bookingDate: string;
+    requesterEmail?: string | null;
+    userId?: string | null;
+  }): Promise<Booking[]> {
+    const emailLower = params.requesterEmail?.trim().toLowerCase() || '';
+    const hallBookings = await this.getBookingsForHall(params.hallId);
+
+    return hallBookings.filter((b) => {
+      if (b.status !== 'PENDING' && b.status !== 'APPROVED') return false;
+      if (getDatePartInAppTz(b.startTime) !== params.bookingDate) return false;
+      const matchesUser = Boolean(params.userId && b.userId === params.userId);
+      const matchesEmail = Boolean(emailLower && b.requesterEmail.toLowerCase() === emailLower);
+      return matchesUser || matchesEmail;
+    });
+  }
 }
 
 export const bookingStore = new BookingDataStore();
@@ -1734,6 +1752,9 @@ export const getAllBookings = (status?: BookingStatus) => bookingStore.getAllBoo
 export const getBookingByReference = (ref: string) => bookingStore.getBookingByReference(ref);
 export const getBookingById = (id: string) => bookingStore.getBookingById(id);
 export const getUserBookings = (userId: string) => bookingStore.getUserBookings(userId);
+export const findDuplicateUserBookings = (
+  params: Parameters<BookingDataStore['findDuplicateUserBookings']>[0]
+) => bookingStore.findDuplicateUserBookings(params);
 export const createBookingRequest = (data: BookingFormData, userId?: string | null) =>
   bookingStore.createBookingRequest(data, userId);
 export const cancelOwnPendingBooking = (

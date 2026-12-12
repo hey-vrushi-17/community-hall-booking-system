@@ -45,6 +45,7 @@ export const bookingFormSchema = z
       error: 'You must agree to the facility usage policies, Terms & Conditions, and Privacy Policy',
     }),
     marketingOptIn: z.boolean().optional().default(false),
+    allowDuplicateBooking: z.boolean().optional().default(false),
     estimatedTotal: z.coerce.number().nonnegative().optional(),
     roomLayout: z
       .enum(['THEATER', 'CLASSROOM', 'BANQUET', 'U_SHAPE', 'OPEN_FLOOR'])

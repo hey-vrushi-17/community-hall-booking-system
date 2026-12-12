@@ -10,6 +10,7 @@ import {
   getAllBookings,
   getUserBookings,
   getBookingHistoryForTracking,
+  findDuplicateUserBookings,
 } from '@/lib/services/booking-store';
 import { checkSlotAvailability } from '@/lib/services/availability-service';
 import { DatabaseSetupError, getHallById } from '@/lib/services/hall-service';
@@ -157,6 +158,33 @@ export async function POST(request: NextRequest) {
         }
       } catch {
         // Unauthenticated public requester is supported
+      }
+    }
+
+    if (!data.allowDuplicateBooking) {
+      const duplicates = await findDuplicateUserBookings({
+        hallId: data.hallId,
+        bookingDate: data.bookingDate,
+        requesterEmail: data.requesterEmail,
+        userId,
+      });
+      if (duplicates.length > 0) {
+        return NextResponse.json(
+          {
+            error:
+              'You already have a pending or approved booking request for this hall on this date. Please review your existing request before submitting another.',
+            duplicateBookings: duplicates.map((b) => ({
+              id: b.id,
+              referenceNumber: b.referenceNumber,
+              hallName: b.hallName || 'Community Hall',
+              eventName: b.eventName,
+              status: b.status,
+              startTime: b.startTime,
+              endTime: b.endTime,
+            })),
+          },
+          { status: 409 }
+        );
       }
     }
 

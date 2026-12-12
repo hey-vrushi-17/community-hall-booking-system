@@ -11,7 +11,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
 import { DocumentUploadField } from './document-upload-field';
-import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
+import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 
@@ -58,6 +58,18 @@ function BookingRequestFormBody({
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
   const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
+  const [duplicateBookings, setDuplicateBookings] = React.useState<
+    Array<{
+      id: string;
+      referenceNumber: string;
+      hallName: string;
+      eventName: string;
+      status: string;
+      startTime: string;
+      endTime: string;
+    }>
+  >([]);
+  const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
@@ -73,6 +85,46 @@ function BookingRequestFormBody({
     formData.endTime
   );
   const isOverCapacity = Number(formData.expectedAttendees) > hall.capacity;
+
+  React.useEffect(() => {
+    if (!hall.id || !formData.bookingDate) {
+      setDuplicateBookings([]);
+      setAllowDuplicateBooking(false);
+      return;
+    }
+    const emailTrimmed = requesterEmail.trim();
+    if (!emailTrimmed && !user) {
+      setDuplicateBookings([]);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({
+          hallId: hall.id,
+          date: formData.bookingDate,
+        });
+        if (emailTrimmed) qs.set('email', emailTrimmed);
+        const res = await fetch(`/api/bookings/check-duplicate?${qs.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) {
+          setDuplicateBookings(data.duplicates || []);
+          setAllowDuplicateBooking(false);
+        }
+      } catch {
+        // Ignore background check network errors
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [hall.id, formData.bookingDate, requesterEmail, user]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -154,6 +206,7 @@ function BookingRequestFormBody({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          allowDuplicateBooking,
           documents,
         }),
       });
@@ -162,6 +215,9 @@ function BookingRequestFormBody({
 
       if (!response.ok) {
         if (response.status === 409) {
+          if (Array.isArray(result.duplicateBookings) && result.duplicateBookings.length > 0) {
+            setDuplicateBookings(result.duplicateBookings);
+          }
           setConflictError(result.details || result.error || 'Requested time is unavailable.');
         } else if (response.status === 422 && result.issues) {
           const apiErrors: Record<string, string> = {};
@@ -463,6 +519,53 @@ function BookingRequestFormBody({
         </Alert>
       )}
 
+      {duplicateBookings.length > 0 && (
+        <Alert
+          variant="warning"
+          title="Existing Request Found for This Hall & Date"
+          className="text-xs"
+        >
+          <div className="space-y-2">
+            <p>
+              You already have {duplicateBookings.length} pending or approved request(s) for{' '}
+              <strong>{hall.name}</strong> on <strong>{formData.bookingDate}</strong>:
+            </p>
+            <ul className="space-y-1">
+              {duplicateBookings.map((dup) => (
+                <li
+                  key={dup.id}
+                  className="p-2 rounded bg-white border border-[#E5DFD5] flex items-center justify-between gap-2"
+                >
+                  <span>
+                    <strong className="font-mono text-[#1A3B2B]">{dup.referenceNumber}</strong> —{' '}
+                    {dup.eventName} ({dup.status}, {formatTimeInAppTz(dup.startTime)}–
+                    {formatTimeInAppTz(dup.endTime)})
+                  </span>
+                  <Link
+                    href={`/track?ref=${encodeURIComponent(dup.referenceNumber)}`}
+                    target="_blank"
+                    className="font-semibold text-[#1A3B2B] underline shrink-0"
+                  >
+                    Review →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <label className="flex items-start gap-2 cursor-pointer pt-1 font-semibold text-[#1C1917]">
+              <input
+                type="checkbox"
+                checked={allowDuplicateBooking}
+                onChange={(e) => setAllowDuplicateBooking(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#1A3B2B]"
+              />
+              <span>
+                I have reviewed my existing request and confirm I want to submit another.
+              </span>
+            </label>
+          </div>
+        </Alert>
+      )}
+
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5DFD5]">
         <Button
           type="button"
@@ -477,7 +580,11 @@ function BookingRequestFormBody({
           type="submit"
           variant="primary"
           isLoading={isSubmitting}
-          disabled={isSubmitting || isOverCapacity}
+          disabled={
+            isSubmitting ||
+            isOverCapacity ||
+            (duplicateBookings.length > 0 && !allowDuplicateBooking)
+          }
           className="text-xs"
         >
           Submit Booking Request

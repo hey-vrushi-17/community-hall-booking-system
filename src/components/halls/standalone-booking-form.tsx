@@ -11,7 +11,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
 import { DocumentUploadField } from './document-upload-field';
-import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
+import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import {
@@ -60,6 +60,18 @@ export function StandaloneBookingForm({
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
   const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
+  const [duplicateBookings, setDuplicateBookings] = React.useState<
+    Array<{
+      id: string;
+      referenceNumber: string;
+      hallName: string;
+      eventName: string;
+      status: string;
+      startTime: string;
+      endTime: string;
+    }>
+  >([]);
+  const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
   const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
   const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
     tables: 0,
@@ -198,6 +210,46 @@ export function StandaloneBookingForm({
       )
     : null;
 
+  React.useEffect(() => {
+    if (bookingMode !== 'SINGLE' || !formData.hallId || !formData.bookingDate) {
+      setDuplicateBookings([]);
+      setAllowDuplicateBooking(false);
+      return;
+    }
+    const emailTrimmed = requesterEmail.trim();
+    if (!emailTrimmed && !user) {
+      setDuplicateBookings([]);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({
+          hallId: formData.hallId,
+          date: formData.bookingDate,
+        });
+        if (emailTrimmed) qs.set('email', emailTrimmed);
+        const res = await fetch(`/api/bookings/check-duplicate?${qs.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) {
+          setDuplicateBookings(data.duplicates || []);
+          setAllowDuplicateBooking(false);
+        }
+      } catch {
+        // Ignore network errors on background check
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [bookingMode, formData.hallId, formData.bookingDate, requesterEmail, user]);
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
@@ -300,6 +352,7 @@ export function StandaloneBookingForm({
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
           roomLayout,
           equipmentRequests: equipmentRequestsList,
+          allowDuplicateBooking,
           documents,
         }),
       });
@@ -312,7 +365,10 @@ export function StandaloneBookingForm({
           });
           setFormErrors(apiErrors);
         }
-        setIsSlotConflict(res.status === 409);
+        if (Array.isArray(data.duplicateBookings) && data.duplicateBookings.length > 0) {
+          setDuplicateBookings(data.duplicateBookings);
+        }
+        setIsSlotConflict(res.status === 409 && !data.duplicateBookings);
         setSubmitError(data.details || data.error || 'Unable to submit booking request.');
         return;
       }
@@ -1023,6 +1079,54 @@ export function StandaloneBookingForm({
         </label>
       </div>
 
+      {bookingMode === 'SINGLE' && duplicateBookings.length > 0 && (
+        <Alert
+          variant="warning"
+          title="Existing Request Found for This Hall & Date"
+          className="text-xs"
+        >
+          <div className="space-y-2.5">
+            <p>
+              You already have {duplicateBookings.length} pending or approved request(s) for{' '}
+              <strong>{selectedHall?.name}</strong> on <strong>{formData.bookingDate}</strong>.
+              Please review your existing request before submitting another:
+            </p>
+            <ul className="space-y-1.5">
+              {duplicateBookings.map((dup) => (
+                <li
+                  key={dup.id}
+                  className="p-2 rounded bg-white border border-[#E5DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <span>
+                    <strong className="font-mono text-[#1A3B2B]">{dup.referenceNumber}</strong> —{' '}
+                    {dup.eventName} ({dup.status}, {formatTimeInAppTz(dup.startTime)}–
+                    {formatTimeInAppTz(dup.endTime)})
+                  </span>
+                  <Link
+                    href={`/track?ref=${encodeURIComponent(dup.referenceNumber)}`}
+                    target="_blank"
+                    className="font-semibold text-[#1A3B2B] underline shrink-0"
+                  >
+                    Review Request →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <label className="flex items-start gap-2 cursor-pointer pt-1 font-semibold text-[#1C1917]">
+              <input
+                type="checkbox"
+                checked={allowDuplicateBooking}
+                onChange={(e) => setAllowDuplicateBooking(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#1A3B2B]"
+              />
+              <span>
+                I have reviewed my existing request and still want to submit another request for this hall and date.
+              </span>
+            </label>
+          </div>
+        </Alert>
+      )}
+
       <div className="pt-4 border-t border-[#E5DFD5] flex flex-col sm:flex-row items-center justify-between gap-3">
         <Link href="/halls" className="text-xs text-[#615B52] hover:text-[#1A3B2B]">
           ← Browse All Halls
@@ -1032,7 +1136,11 @@ export function StandaloneBookingForm({
           variant="primary"
           size="lg"
           isLoading={isSubmitting}
-          disabled={isSubmitting || isOverCapacity}
+          disabled={
+            isSubmitting ||
+            isOverCapacity ||
+            (bookingMode === 'SINGLE' && duplicateBookings.length > 0 && !allowDuplicateBooking)
+          }
           className="w-full sm:w-auto gap-2 text-sm"
         >
           <CheckCircle2 className="w-4 h-4" />
