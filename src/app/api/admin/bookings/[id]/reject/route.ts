@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { rejectBooking, getBookingById } from '@/lib/services/booking-store';
-import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import { getHallById } from '@/lib/services/hall-service';
+import {
+  sendBookingNotificationEmail,
+  sendWaitlistSlotOpenEmail,
+} from '@/lib/services/email-service';
+import { notifyNextWaitlistForOpenedSlot } from '@/lib/services/waitlist-store';
 
 export async function POST(
   request: NextRequest,
@@ -52,6 +57,25 @@ export async function POST(
     const emailResult = result.booking
       ? await sendBookingNotificationEmail('DECLINED', result.booking, decisionNotes)
       : { sent: false, reason: 'BOOKING_MISSING' };
+
+    if (booking.status === 'APPROVED') {
+      try {
+        const nextWaitlist = await notifyNextWaitlistForOpenedSlot({
+          hallId: booking.hallId,
+          startTimeIso: booking.startTime,
+          endTimeIso: booking.endTime,
+        });
+        if (nextWaitlist) {
+          const hall = await getHallById(booking.hallId);
+          await sendWaitlistSlotOpenEmail({
+            entry: nextWaitlist,
+            hallSlug: hall?.slug,
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
 
     return NextResponse.json({
       success: true,

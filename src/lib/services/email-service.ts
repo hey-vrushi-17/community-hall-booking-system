@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { Booking, BookingPaymentRecord, DamageReport, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import {
   buildBookingReceiptData,
@@ -633,6 +633,104 @@ export async function sendDamageReportNotificationEmail(params: {
         auth: { user: smtpUser, pass: smtpPass },
       });
       await transporter.sendMail({ from: fromAddress, to: booking.requesterEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
+
+/**
+ * Notifies the next waitlist person when a previously blocked hall slot opens,
+ * giving them a limited claim window to submit a booking request.
+ */
+export async function sendWaitlistSlotOpenEmail(params: {
+  entry: WaitlistEntry;
+  hallSlug?: string;
+}): Promise<EmailDispatchResult> {
+  const { entry, hallSlug } = params;
+  if (!entry.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const siteBase =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const claimUrl = hallSlug
+    ? `${siteBase}/halls/${encodeURIComponent(hallSlug)}?date=${encodeURIComponent(entry.bookingDate)}`
+    : `${siteBase}/request?hallId=${encodeURIComponent(entry.hallId)}&date=${encodeURIComponent(entry.bookingDate)}`;
+  const expiresLabel = entry.expiresAt
+    ? `${formatDateInAppTz(entry.expiresAt)} ${formatTimeInAppTz(entry.expiresAt)} (${getTimezoneLabel()})`
+    : 'within 4 hours';
+
+  const subject = `Slot Opened — ${entry.hallName} on ${entry.bookingDate} (Limited Time to Claim)`;
+  const text = [
+    `Hello ${entry.requesterName},`,
+    '',
+    `Good news! A slot you joined the waitlist for at ${entry.hallName} is now open:`,
+    `Date: ${entry.bookingDate}`,
+    `Requested Time: ${entry.startTime} – ${entry.endTime}`,
+    `Claim Deadline: ${expiresLabel}`,
+    '',
+    `Submit your booking request before the deadline: ${claimUrl}`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #1A3B2B;">Waitlist Slot Now Available!</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(entry.requesterName)},<br/><br/>
+        A slot you waitlisted for at <strong>${escapeHtml(entry.hallName)}</strong> on <strong>${escapeHtml(entry.bookingDate)}</strong> (${escapeHtml(entry.startTime)} – ${escapeHtml(entry.endTime)}) has just opened.
+      </p>
+      <p style="font-size: 12px; color: #9A3412; background: #FAEEE8; padding: 10px; border-radius: 6px;">
+        <strong>Limited Claim Window:</strong> Please submit your booking request before <strong>${escapeHtml(expiresLabel)}</strong>.
+      </p>
+      <a href="${escapeHtml(claimUrl)}" style="display: inline-block; margin-top: 10px; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        Claim Slot &amp; Submit Request
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [entry.requesterEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: entry.requesterEmail, subject, text, html });
       return { sent: true, provider: 'smtp' };
     } catch {
       return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };

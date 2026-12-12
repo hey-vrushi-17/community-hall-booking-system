@@ -17,8 +17,9 @@ import {
   MapPin,
   ArrowRight,
   Edit3,
+  BellRing,
 } from 'lucide-react';
-import { Booking, BookingPaymentRecord, DamageReport, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -49,6 +50,7 @@ export function MyRequestsClient() {
   const [payingKey, setPayingKey] = React.useState<string | null>(null);
   const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
   const [damageReports, setDamageReports] = React.useState<DamageReport[]>([]);
+  const [waitlistEntries, setWaitlistEntries] = React.useState<WaitlistEntry[]>([]);
   const [disputeTarget, setDisputeTarget] = React.useState<DamageReport | null>(null);
   const [disputeReason, setDisputeReason] = React.useState('');
   const [disputeSubmitting, setDisputeSubmitting] = React.useState(false);
@@ -105,12 +107,13 @@ export function MyRequestsClient() {
       setCurrentUser(null);
       setBookings([]);
       setFavoriteHalls([]);
+      setWaitlistEntries([]);
       return;
     }
 
     setCurrentUser({ id: user.id, email: user.email || '' });
 
-    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes, dmgRes] =
+    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes, dmgRes, waitlistRes] =
       await Promise.all([
         supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
         supabase
@@ -120,6 +123,7 @@ export function MyRequestsClient() {
           .order('created_at', { ascending: false }),
         fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
         fetch('/api/damage-reports', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/waitlist?userOnly=true', { cache: 'no-store' }).catch(() => null),
       ]);
 
     if (favRes && favRes.ok) {
@@ -133,6 +137,13 @@ export function MyRequestsClient() {
       const dmgData = await dmgRes.json().catch(() => null);
       if (dmgData?.reports) {
         setDamageReports(dmgData.reports);
+      }
+    }
+
+    if (waitlistRes && waitlistRes.ok) {
+      const waitlistData = await waitlistRes.json().catch(() => null);
+      if (waitlistData?.entries) {
+        setWaitlistEntries(waitlistData.entries);
       }
     }
 
@@ -549,6 +560,78 @@ export function MyRequestsClient() {
             </Link>
           </div>
         </div>
+
+        {/* Waitlist Entries Section */}
+        {waitlistEntries.length > 0 && (
+          <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-[#C85A32]" />
+                  <span>Waitlist Entries ({waitlistEntries.length})</span>
+                </h2>
+                <p className="text-xs text-[#615B52]">
+                  Slots you are waiting for. When a slot opens, you have 4 hours to submit your booking request.
+                </p>
+              </div>
+              <Link href="/halls">
+                <Button variant="outline" size="sm" className="text-xs">
+                  Browse Halls
+                </Button>
+              </Link>
+            </div>
+            <div className="space-y-2.5">
+              {waitlistEntries.map((w) => {
+                const statusVariant =
+                  w.status === 'NOTIFIED'
+                    ? 'success'
+                    : w.status === 'WAITING'
+                    ? 'warning'
+                    : 'default';
+                const claimHref = `/request?hallId=${encodeURIComponent(w.hallId)}&date=${encodeURIComponent(
+                  w.bookingDate
+                )}&startTime=${encodeURIComponent(w.startTime)}&endTime=${encodeURIComponent(w.endTime)}`;
+
+                return (
+                  <div
+                    key={w.id}
+                    className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#1C1917]">{w.hallName}</span>
+                        <Badge variant={statusVariant} className="text-[10px]">
+                          {w.status}
+                        </Badge>
+                      </div>
+                      <p className="text-[#47433E]">
+                        {w.bookingDate} &bull; {w.startTime} – {w.endTime}
+                      </p>
+                      {w.status === 'NOTIFIED' && w.expiresAt && (
+                        <p className="text-[11px] font-semibold text-[#1A3B2B]">
+                          Slot opened! Claim window expires at {new Date(w.expiresAt).toLocaleString()}.
+                        </p>
+                      )}
+                      {w.status === 'EXPIRED' && (
+                        <p className="text-[11px] text-[#615B52]">
+                          The 4-hour claim window expired.
+                        </p>
+                      )}
+                    </div>
+                    {w.status === 'NOTIFIED' && (
+                      <Link href={claimHref} className="shrink-0">
+                        <Button size="sm" className="text-xs bg-[#1A3B2B] hover:bg-[#132B20] text-white gap-1">
+                          Claim Slot
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Button>
+                      </Link>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Saved Favorite Halls Section */}
         <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">

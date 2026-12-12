@@ -51,6 +51,26 @@ export interface UploadedBookingDocument {
   mimeType: string;
 }
 
+export type WaitlistStatus = 'WAITING' | 'NOTIFIED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
+
+export interface WaitlistEntry {
+  id: string;
+  hallId: string;
+  hallName: string;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  requesterPhone: string;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  status: WaitlistStatus;
+  notifiedAt?: string | null;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DamageReportStatus = 'NO_DAMAGE' | 'UNDER_REVIEW' | 'PENALTY_ASSESSED';
 export type InspectionStage = 'PRE_EVENT' | 'POST_EVENT';
 export type DisputeStatus = 'NONE' | 'OPEN' | 'RESOLVED';
@@ -172,7 +192,8 @@ export interface AuditEvent {
     | 'DeletionRequest'
     | 'BreachIncident'
     | 'DamageReport'
-    | 'Payment';
+    | 'Payment'
+    | 'Waitlist';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;

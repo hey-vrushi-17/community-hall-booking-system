@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Calendar, Clock, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Calendar, Clock, ChevronLeft, ChevronRight, AlertTriangle, BellPlus, X } from 'lucide-react';
 import { TimeSlot } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,6 +46,52 @@ export function AvailabilityChecker({
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [reloadTick, setReloadTick] = React.useState(0);
+  const [waitlistSlot, setWaitlistSlot] = React.useState<{ startTime: string; endTime: string } | null>(null);
+  const [waitlistName, setWaitlistName] = React.useState('');
+  const [waitlistEmail, setWaitlistEmail] = React.useState('');
+  const [waitlistPhone, setWaitlistPhone] = React.useState('');
+  const [waitlistSubmitting, setWaitlistSubmitting] = React.useState(false);
+  const [waitlistError, setWaitlistError] = React.useState<string | null>(null);
+  const [waitlistSuccess, setWaitlistSuccess] = React.useState<string | null>(null);
+
+  const handleJoinWaitlist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!waitlistSlot) return;
+    setWaitlistError(null);
+    setWaitlistSuccess(null);
+
+    if (!waitlistName.trim() || !waitlistEmail.trim()) {
+      setWaitlistError('Please enter your name and email address to join the waitlist.');
+      return;
+    }
+
+    setWaitlistSubmitting(true);
+    try {
+      const res = await fetch('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hallId,
+          bookingDate: selectedDate,
+          startTime: waitlistSlot.startTime,
+          endTime: waitlistSlot.endTime,
+          requesterName: waitlistName.trim(),
+          requesterEmail: waitlistEmail.trim(),
+          requesterPhone: waitlistPhone.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWaitlistError(data?.error || 'Could not join waitlist.');
+      } else {
+        setWaitlistSuccess(data?.message || 'Added to the waitlist for this slot.');
+      }
+    } catch {
+      setWaitlistError('Network error while joining the waitlist.');
+    } finally {
+      setWaitlistSubmitting(false);
+    }
+  };
 
   React.useEffect(() => {
     if (selectedDate && selectedDate.slice(0, 7) !== viewMonth) {
@@ -428,9 +474,119 @@ export function AvailabilityChecker({
                     Use this time in request →
                   </button>
                 )}
+                {!slot.isAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaitlistSlot({ startTime: slot.startTime, endTime: slot.endTime });
+                      setWaitlistError(null);
+                      setWaitlistSuccess(null);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#7A2E14] hover:text-[#5B200B] text-left underline decoration-dotted"
+                  >
+                    <BellPlus className="w-3 h-3" />
+                    Join Waitlist →
+                  </button>
+                )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {waitlistSlot && (
+        <div className="mt-5 p-4 rounded-lg border border-[#D8CBB8] bg-[#FBF9F5] space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+                <BellPlus className="w-4 h-4 text-[#C85A32]" />
+                Join Waitlist for {hallName}
+              </h4>
+              <p className="text-xs text-[#615B52] mt-0.5">
+                Slot: <span className="font-semibold text-[#1C1917]">{selectedDate}</span> ({waitlistSlot.startTime} – {waitlistSlot.endTime}). If this slot opens up, we will email the next person in line with a 4-hour claim window.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close waitlist form"
+              onClick={() => setWaitlistSlot(null)}
+              className="p-1 rounded hover:bg-[#EFECE6] text-[#615B52]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {waitlistError && (
+            <Alert variant="error" title="Waitlist Error">
+              {waitlistError}
+            </Alert>
+          )}
+          {waitlistSuccess && (
+            <Alert variant="success" title="Waitlist Confirmed">
+              {waitlistSuccess}
+            </Alert>
+          )}
+
+          {!waitlistSuccess && (
+            <form onSubmit={handleJoinWaitlist} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={waitlistName}
+                  onChange={(e) => setWaitlistName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={waitlistEmail}
+                  onChange={(e) => setWaitlistEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                  Phone (Optional)
+                </label>
+                <input
+                  type="tel"
+                  value={waitlistPhone}
+                  onChange={(e) => setWaitlistPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+                />
+              </div>
+              <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setWaitlistSlot(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={waitlistSubmitting}
+                  className="bg-[#1A3B2B] hover:bg-[#132B20] text-white"
+                >
+                  {waitlistSubmitting ? 'Joining Waitlist...' : 'Notify Me If Slot Opens'}
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </div>
