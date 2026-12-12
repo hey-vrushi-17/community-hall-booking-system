@@ -7,6 +7,7 @@ import { Menu, X, Search, ShieldCheck, LogIn, User, LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
+import { useLanguage } from '@/lib/i18n/language-context';
 
 export function CivicHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
@@ -14,6 +15,7 @@ export function CivicHeader() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isLoading, signOut, isConfigured } = useSupabaseUser();
+  const { lang, setLang, t } = useLanguage();
 
   React.useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -22,11 +24,11 @@ export function CivicHeader() {
   }, []);
 
   const navLinks = [
-    { href: '/', label: 'Overview' },
-    { href: '/halls', label: 'Browse Halls' },
-    { href: '/#how-it-works', label: 'Review Process' },
-    { href: '/track', label: 'Track Request' },
-    { href: '/my-requests', label: 'My Requests' },
+    { href: '/', label: t('overview') },
+    { href: '/halls', label: t('browseHalls') },
+    { href: '/#how-it-works', label: t('reviewProcess') },
+    { href: '/track', label: t('trackRequest') },
+    { href: '/my-requests', label: t('myRequests') },
   ];
 
   const handleSignOut = async () => {
@@ -45,12 +47,34 @@ export function CivicHeader() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-3.5 w-3.5 text-[#F4915A]" />
             <span className="font-medium tracking-wide text-[11px] sm:text-xs">
-              Official Municipal Facilities Portal — Public Community Venue Reservations
+              {t('bannerNotice')}
             </span>
           </div>
           <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#D8D1C5]">
+            <div className="inline-flex items-center rounded border border-white/20 overflow-hidden" role="group" aria-label="Language selection">
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                aria-pressed={lang === 'en'}
+                className={`px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                  lang === 'en' ? 'bg-white text-[#18283E]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('kn')}
+                aria-pressed={lang === 'kn'}
+                className={`px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                  lang === 'kn' ? 'bg-white text-[#18283E]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                ಕನ್ನಡ
+              </button>
+            </div>
             <Link href="/admin" className="text-white hover:text-[#9DD4AE] transition-colors font-semibold">
-              Staff Portal
+              {t('staffPortal')}
             </Link>
             <span className="opacity-40">•</span>
             <span>Support: facilities@civic.example</span>

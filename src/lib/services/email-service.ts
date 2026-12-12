@@ -232,7 +232,6 @@ export async function sendBookingNotificationEmail(
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
 
-
 /**
  * Sends a booking receipt email with itemized charges, payment status/method,
  * secure printable receipt link, and PDF attachment.
@@ -423,7 +422,6 @@ export async function sendBookingReceiptEmail(
 
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
-
 
 /**
  * Notifies facility staff when a visitor submits a change or cancellation request

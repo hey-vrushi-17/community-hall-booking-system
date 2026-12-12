@@ -4,6 +4,7 @@ import './globals.css';
 import { CivicHeader } from '@/components/layout/civic-header';
 import { CivicFooter } from '@/components/layout/civic-footer';
 import { CookieConsentBanner } from '@/components/compliance/cookie-consent-banner';
+import { LanguageProvider } from '@/lib/i18n/language-context';
 import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { cn } from "@/lib/utils";
 
@@ -43,12 +44,22 @@ export default function RootLayout({
         <meta name="page-kind" content="place" />
       </head>
       <body className="min-h-screen flex flex-col bg-[#E0E7FF] text-[#1C1917] selection:bg-[#1A3B2B]/15 selection:text-[#1A3B2B]">
-        <Suspense>
-          <CivicHeader />
-        </Suspense>
-        <main className="flex-1">{children}</main>
-        <CivicFooter />
-        <CookieConsentBanner />
+        <LanguageProvider>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:bg-[#1A3B2B] focus:text-white focus:text-xs focus:font-bold"
+          >
+            Skip to main content
+          </a>
+          <Suspense>
+            <CivicHeader />
+          </Suspense>
+          <main id="main-content" className="flex-1" tabIndex={-1}>
+            {children}
+          </main>
+          <CivicFooter />
+          <CookieConsentBanner />
+        </LanguageProvider>
       </body>
     </html>
   );
