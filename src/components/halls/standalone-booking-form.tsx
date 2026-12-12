@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus } from 'lucide-react';
+import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus, Plus, Trash2, Layers } from 'lucide-react';
 import { Hall, UploadedBookingDocument } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,6 +59,55 @@ export function StandaloneBookingForm({
   const [waitlistFeedback, setWaitlistFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
+  const addDaysToDate = (dateStr: string, days: number) => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const [bookingMode, setBookingMode] = React.useState<'SINGLE' | 'MULTI'>('SINGLE');
+  const [multiSlots, setMultiSlots] = React.useState<
+    Array<{ id: string; hallId: string; bookingDate: string; startTime: string; endTime: string }>
+  >(() => [
+    {
+      id: 'slot-1',
+      hallId: defaultHall?.id || '',
+      bookingDate: initialDate || getAppTodayDateString(),
+      startTime: initialStartTime || defaultHall?.operatingHours?.open || '10:00',
+      endTime: initialEndTime || '14:00',
+    },
+    {
+      id: 'slot-2',
+      hallId: defaultHall?.id || '',
+      bookingDate: addDaysToDate(initialDate || getAppTodayDateString(), 1),
+      startTime: initialStartTime || defaultHall?.operatingHours?.open || '10:00',
+      endTime: initialEndTime || '14:00',
+    },
+  ]);
+
+  const multiFeeItems = React.useMemo(() => {
+    return multiSlots.map((slot) => {
+      const h = halls.find((item) => item.id === slot.hallId) || defaultHall;
+      const summary = h
+        ? calculateBookingFeeSummary(h.hourlyRate, slot.startTime, slot.endTime)
+        : null;
+      return { slot, hall: h, summary };
+    });
+  }, [multiSlots, halls, defaultHall]);
+
+  const combinedMultiTotals = React.useMemo(() => {
+    return multiFeeItems.reduce(
+      (acc, item) => {
+        if (!item.summary) return acc;
+        acc.base += item.summary.baseRentalFee;
+        acc.deposit += item.summary.securityDeposit;
+        acc.total += item.summary.estimatedTotalDueOnApproval;
+        return acc;
+      },
+      { base: 0, deposit: 0, total: 0 }
+    );
+  }, [multiFeeItems]);
+
   const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
 
   const requesterName = formData.requesterName ?? user?.profile.fullName ?? '';
@@ -107,13 +156,15 @@ export function StandaloneBookingForm({
     } else if (Number(formData.expectedAttendees) > selectedHall.capacity) {
       errors.expectedAttendees = `Exceeds maximum capacity of ${selectedHall.capacity}`;
     }
-    if (!formData.bookingDate) {
-      errors.bookingDate = 'Event date is required';
-    } else if (formData.bookingDate < getAppTodayDateString()) {
-      errors.bookingDate = 'Booking date cannot be in the past';
-    }
-    if (!formData.endTime || formData.endTime <= formData.startTime) {
-      errors.endTime = 'End time must be after start time';
+    if (bookingMode === 'SINGLE') {
+      if (!formData.bookingDate) {
+        errors.bookingDate = 'Event date is required';
+      } else if (formData.bookingDate < getAppTodayDateString()) {
+        errors.bookingDate = 'Booking date cannot be in the past';
+      }
+      if (!formData.endTime || formData.endTime <= formData.startTime) {
+        errors.endTime = 'End time must be after start time';
+      }
     }
     if (!formData.agreeToTerms) {
       errors.agreeToTerms = 'You must agree to the facility usage terms';
@@ -126,6 +177,38 @@ export function StandaloneBookingForm({
 
     setIsSubmitting(true);
     try {
+      if (bookingMode === 'MULTI') {
+        const res = await fetch('/api/multi-bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requesterName,
+            requesterEmail,
+            requesterPhone,
+            requesterOrg,
+            eventName: formData.eventName,
+            eventType: formData.eventType,
+            expectedAttendees: Number(formData.expectedAttendees),
+            specialRequests: formData.specialRequests,
+            agreeToTerms: formData.agreeToTerms,
+            marketingOptIn: formData.marketingOptIn,
+            slots: multiSlots.map(({ hallId, bookingDate, startTime, endTime }) => ({
+              hallId,
+              bookingDate,
+              startTime,
+              endTime,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setSubmitError(data.error || 'Unable to submit multi-hall booking request.');
+          return;
+        }
+        router.push(`/track?ref=${encodeURIComponent(data.group.groupReference)}`);
+        return;
+      }
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -289,65 +372,247 @@ export function StandaloneBookingForm({
 
       {/* Step 1: Hall & Schedule */}
       <div className="space-y-4">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-[#1C1917] border-b border-[#E5DFD5] pb-2 flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-[#1A3B2B]" />
-          1. Select Venue &amp; Schedule ({tzLabel})
-        </h2>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5DFD5] pb-2">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-[#1C1917] flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#1A3B2B]" />
+            1. Select Venue &amp; Schedule ({tzLabel})
+          </h2>
+          <div className="inline-flex rounded-md border border-[#D8CBB8] bg-[#FBF9F5] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setBookingMode('SINGLE')}
+              className={`px-2.5 py-1 rounded font-semibold transition-colors ${
+                bookingMode === 'SINGLE'
+                  ? 'bg-[#1A3B2B] text-white'
+                  : 'text-[#615B52] hover:text-[#1C1917]'
+              }`}
+            >
+              Single Hall &amp; Date
+            </button>
+            <button
+              type="button"
+              onClick={() => setBookingMode('MULTI')}
+              className={`px-2.5 py-1 rounded font-semibold inline-flex items-center gap-1 transition-colors ${
+                bookingMode === 'MULTI'
+                  ? 'bg-[#1A3B2B] text-white'
+                  : 'text-[#615B52] hover:text-[#1C1917]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Multiple Halls / Dates
+            </button>
+          </div>
+        </div>
 
-        <Select
-          label="Community Hall"
-          name="hallId"
-          required
-          value={formData.hallId}
-          onChange={handleChange}
-          options={halls.map((h) => ({
-            value: h.id,
-            label: `${h.name} — ${h.neighborhood} (Cap. ${h.capacity}, ₹${h.hourlyRate}/hr)`,
-          }))}
-        />
+        {bookingMode === 'SINGLE' ? (
+          <>
+            <Select
+              label="Community Hall"
+              name="hallId"
+              required
+              value={formData.hallId}
+              onChange={handleChange}
+              options={halls.map((h) => ({
+                value: h.id,
+                label: `${h.name} — ${h.neighborhood} (Cap. ${h.capacity}, ₹${h.hourlyRate}/hr)`,
+              }))}
+            />
 
-        {selectedHall && (
-          <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>Hours:</strong> {selectedHall.operatingHours.open} – {selectedHall.operatingHours.close} •{' '}
-              <strong>Max Capacity:</strong> {selectedHall.capacity} guests
-            </span>
-            <Link href={`/halls/${selectedHall.slug}`} className="text-[#1A3B2B] font-semibold hover:underline">
-              Inspect full availability calendar →
-            </Link>
+            {selectedHall && (
+              <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Hours:</strong> {selectedHall.operatingHours.open} – {selectedHall.operatingHours.close} •{' '}
+                  <strong>Max Capacity:</strong> {selectedHall.capacity} guests
+                </span>
+                <Link href={`/halls/${selectedHall.slug}`} className="text-[#1A3B2B] font-semibold hover:underline">
+                  Inspect full availability calendar →
+                </Link>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Input
+                label="Event Date"
+                name="bookingDate"
+                type="date"
+                min={getAppTodayDateString()}
+                required
+                value={formData.bookingDate}
+                onChange={handleChange}
+                error={formErrors.bookingDate}
+              />
+              <Input
+                label="Start Time"
+                name="startTime"
+                type="time"
+                required
+                value={formData.startTime}
+                onChange={handleChange}
+                error={formErrors.startTime}
+              />
+              <Input
+                label="End Time"
+                name="endTime"
+                type="time"
+                required
+                value={formData.endTime}
+                onChange={handleChange}
+                error={formErrors.endTime}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-[#615B52]">
+              Request multiple halls for the same event or consecutive dates under one combined application reference (`MBK-...`).
+            </p>
+            {multiSlots.map((slot, idx) => (
+              <div
+                key={slot.id}
+                className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#1A3B2B]">Slot #{idx + 1}</span>
+                  {multiSlots.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMultiSlots((prev) => prev.filter((item) => item.id !== slot.id))
+                      }
+                      className="text-xs text-[#B42318] hover:underline inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      Hall
+                    </label>
+                    <select
+                      value={slot.hallId}
+                      onChange={(e) =>
+                        setMultiSlots((prev) =>
+                          prev.map((item) =>
+                            item.id === slot.id ? { ...item, hallId: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs"
+                    >
+                      {halls.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} (₹{h.hourlyRate}/hr)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      Date
+                    </label>
+                    <input
+                      type="date"
+                      min={getAppTodayDateString()}
+                      value={slot.bookingDate}
+                      onChange={(e) =>
+                        setMultiSlots((prev) =>
+                          prev.map((item) =>
+                            item.id === slot.id ? { ...item, bookingDate: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="w-full h-9 px-2 rounded border border-[#D8CBB8] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      Start
+                    </label>
+                    <input
+                      type="time"
+                      value={slot.startTime}
+                      onChange={(e) =>
+                        setMultiSlots((prev) =>
+                          prev.map((item) =>
+                            item.id === slot.id ? { ...item, startTime: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="w-full h-9 px-2 rounded border border-[#D8CBB8] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      End
+                    </label>
+                    <input
+                      type="time"
+                      value={slot.endTime}
+                      onChange={(e) =>
+                        setMultiSlots((prev) =>
+                          prev.map((item) =>
+                            item.id === slot.id ? { ...item, endTime: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="w-full h-9 px-2 rounded border border-[#D8CBB8] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const last = multiSlots[multiSlots.length - 1];
+                  setMultiSlots((prev) => [
+                    ...prev,
+                    {
+                      id: `slot-${Date.now()}`,
+                      hallId: last?.hallId || defaultHall?.id || '',
+                      bookingDate: addDaysToDate(last?.bookingDate || getAppTodayDateString(), 1),
+                      startTime: last?.startTime || '10:00',
+                      endTime: last?.endTime || '14:00',
+                    },
+                  ]);
+                }}
+                className="text-xs gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Next Consecutive Day
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const last = multiSlots[multiSlots.length - 1];
+                  const altHall = halls.find((h) => h.id !== last?.hallId) || defaultHall;
+                  setMultiSlots((prev) => [
+                    ...prev,
+                    {
+                      id: `slot-${Date.now()}`,
+                      hallId: altHall?.id || '',
+                      bookingDate: last?.bookingDate || getAppTodayDateString(),
+                      startTime: last?.startTime || '10:00',
+                      endTime: last?.endTime || '14:00',
+                    },
+                  ]);
+                }}
+                className="text-xs gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Another Hall
+              </Button>
+            </div>
           </div>
         )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Input
-            label="Event Date"
-            name="bookingDate"
-            type="date"
-            min={getAppTodayDateString()}
-            required
-            value={formData.bookingDate}
-            onChange={handleChange}
-            error={formErrors.bookingDate}
-          />
-          <Input
-            label="Start Time"
-            name="startTime"
-            type="time"
-            required
-            value={formData.startTime}
-            onChange={handleChange}
-            error={formErrors.startTime}
-          />
-          <Input
-            label="End Time"
-            name="endTime"
-            type="time"
-            required
-            value={formData.endTime}
-            onChange={handleChange}
-            error={formErrors.endTime}
-          />
-        </div>
       </div>
 
       {/* Step 2: Event Info */}
@@ -448,7 +713,42 @@ export function StandaloneBookingForm({
         <DocumentUploadField documents={documents} onChange={setDocuments} />
       </div>
 
-      {feeSummary && (
+      {bookingMode === 'MULTI' ? (
+        <div className="p-4 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1C1917]">
+            <span>Combined Multi-Hall &amp; Multi-Date Estimate ({multiSlots.length} Slots)</span>
+            <Link href="/legal/payment-terms" target="_blank" className="text-[#1A3B2B] underline font-semibold">
+              View Payment &amp; Refund Terms →
+            </Link>
+          </div>
+          <div className="divide-y divide-[#E5DFD5]">
+            {multiFeeItems.map(({ slot, hall, summary }, idx) => (
+              <div key={slot.id} className="py-1.5 flex items-center justify-between gap-2 text-[#47433E]">
+                <span>
+                  #{idx + 1}: <strong>{hall?.name || 'Hall'}</strong> &bull; {slot.bookingDate} ({slot.startTime}–{slot.endTime})
+                </span>
+                <span className="font-semibold text-[#1C1917]">
+                  {summary ? `₹${summary.estimatedTotalDueOnApproval.toLocaleString('en-IN')}` : '—'}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#E5DFD5] text-[#615B52]">
+            <div>
+              Combined Base Rental:{' '}
+              <strong className="text-[#1C1917]">₹{combinedMultiTotals.base.toLocaleString('en-IN')}</strong>
+            </div>
+            <div>
+              Combined Security Deposit:{' '}
+              <strong className="text-[#1C1917]">₹{combinedMultiTotals.deposit.toLocaleString('en-IN')}</strong>
+            </div>
+            <div>
+              Combined Est. Total:{' '}
+              <strong className="text-[#1A3B2B]">₹{combinedMultiTotals.total.toLocaleString('en-IN')}</strong>
+            </div>
+          </div>
+        </div>
+      ) : feeSummary && (
         <div className="p-4 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1C1917]">
             <span>Estimated Fee &amp; Deposit Summary (Payable Only After Approval)</span>

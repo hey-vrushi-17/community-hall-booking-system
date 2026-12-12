@@ -195,7 +195,8 @@ export interface AuditEvent {
     | 'Payment'
     | 'Waitlist'
     | 'CheckIn'
-    | 'Feedback';
+    | 'Feedback'
+    | 'MultiBooking';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -395,6 +396,40 @@ export interface EventFeedback {
   adminResponse?: string | null;
   respondedBy?: string | null;
   respondedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MultiBookingItem {
+  bookingId: string;
+  referenceNumber: string;
+  hallId: string;
+  hallName: string;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  durationHours: number;
+  baseRentalFee: number;
+  securityDeposit: number;
+  estimatedTotal: number;
+  status?: string;
+}
+
+export interface MultiBookingGroup {
+  id: string;
+  groupReference: string;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  requesterPhone: string;
+  requesterOrg?: string;
+  eventName: string;
+  eventType: string;
+  expectedAttendees: number;
+  items: MultiBookingItem[];
+  totalBaseRentalFee: number;
+  totalSecurityDeposit: number;
+  combinedEstimatedTotal: number;
   createdAt: string;
   updatedAt: string;
 }

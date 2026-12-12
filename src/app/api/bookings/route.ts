@@ -22,6 +22,7 @@ import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
 import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
+import { getMultiBookingGroupByReference } from '@/lib/services/multi-booking-store';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -240,6 +241,26 @@ export async function GET(request: NextRequest) {
 
     // 1. Reference number tracking lookup
     if (ref) {
+      if (ref.trim().toUpperCase().startsWith('MBK-')) {
+        const multiGroup = await getMultiBookingGroupByReference(ref);
+        if (!multiGroup) {
+          return NextResponse.json(
+            { error: `No multi-hall application found matching reference "${ref}".` },
+            { status: 404 }
+          );
+        }
+        return NextResponse.json(
+          {
+            multiGroup: {
+              ...multiGroup,
+              requesterEmail: maskEmail(multiGroup.requesterEmail),
+              requesterPhone: maskPhone(multiGroup.requesterPhone),
+            },
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
       const booking = await getBookingByReference(ref);
       if (!booking) {
         return NextResponse.json(

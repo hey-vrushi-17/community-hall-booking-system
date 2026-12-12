@@ -1145,13 +1145,80 @@ class BookingDataStore {
   }
 
   public async getBookingHistoryForTracking(bookingId: string): Promise<AuditEvent[]> {
-    const all = await this.getAuditEvents();
-    return all
-      .filter((ev) => ev.entityType === 'Booking' && ev.entityId === bookingId)
+    const [all, booking] = await Promise.all([
+      this.getAuditEvents(),
+      this.getBookingById(bookingId),
+    ]);
+
+    const matching = all
+      .filter((ev) => {
+        if (ev.entityType === 'Booking' && ev.entityId === bookingId) return true;
+        if (
+          ev.entityType === 'Payment' &&
+          (ev.entityId === bookingId || ev.metadata?.bookingId === bookingId)
+        ) {
+          return true;
+        }
+        if (ev.entityType === 'CheckIn' && ev.entityId === bookingId) return true;
+        if (
+          ev.entityType === 'Feedback' &&
+          (ev.metadata?.feedback as { bookingId?: string } | undefined)?.bookingId === bookingId
+        ) {
+          return true;
+        }
+        return false;
+      })
       .map((ev) => ({
         ...ev,
-        actorEmail: ev.action.startsWith('VISITOR_') ? 'Requester (Verified)' : 'Facilities Staff',
+        actorEmail: ev.action.startsWith('VISITOR_') || ev.action === 'FEEDBACK_SUBMITTED'
+          ? 'Requester'
+          : ev.entityType === 'Payment'
+          ? 'Payment System'
+          : 'Facilities Staff',
       }));
+
+    if (booking) {
+      const hasSubmitEvent = matching.some(
+        (ev) => ev.action.includes('CREATE') || ev.action.includes('SUBMIT')
+      );
+      if (!hasSubmitEvent) {
+        matching.push({
+          id: `synth-submit-${booking.id}`,
+          actorEmail: 'Requester',
+          action: 'BOOKING_SUBMITTED',
+          entityType: 'Booking',
+          entityId: booking.id,
+          summary: `Application submitted for ${booking.hallName || 'Community Hall'} (${booking.referenceNumber})`,
+          timestamp: booking.createdAt,
+        });
+      }
+
+      if (booking.reviewedAt) {
+        const hasDecisionEvent = matching.some(
+          (ev) =>
+            ev.action.includes('APPROVE') ||
+            ev.action.includes('REJECT') ||
+            ev.action.includes('DECLINE') ||
+            ev.action.includes('CONFIRM_CANCEL')
+        );
+        if (!hasDecisionEvent) {
+          matching.push({
+            id: `synth-decision-${booking.id}`,
+            actorEmail: 'Facilities Staff',
+            action: booking.status === 'APPROVED' ? 'APPROVE_BOOKING' : 'REJECT_BOOKING',
+            entityType: 'Booking',
+            entityId: booking.id,
+            summary: `Booking ${booking.status.toLowerCase()} by facilities staff`,
+            metadata: booking.decisionNotes ? { reason: booking.decisionNotes } : undefined,
+            timestamp: booking.reviewedAt,
+          });
+        }
+      }
+    }
+
+    return matching.sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    );
   }
 
   public async getAdminDashboardSummary(): Promise<AdminDashboardSummary> {
