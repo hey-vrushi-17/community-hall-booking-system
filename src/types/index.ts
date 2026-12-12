@@ -196,7 +196,8 @@ export interface AuditEvent {
     | 'Waitlist'
     | 'CheckIn'
     | 'Feedback'
-    | 'MultiBooking';
+    | 'MultiBooking'
+    | 'Backup';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -432,4 +433,33 @@ export interface MultiBookingGroup {
   combinedEstimatedTotal: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BackupSnapshotPayload {
+  version: string;
+  generatedAt: string;
+  halls: Hall[];
+  bookings: Booking[];
+  maintenance: MaintenanceWindow[];
+  waitlist: WaitlistEntry[];
+  feedback: EventFeedback[];
+}
+
+export interface BackupSnapshotRecord {
+  id: string;
+  snapshotCode: string;
+  triggerType: 'MANUAL' | 'SCHEDULED';
+  createdBy: string;
+  recordCounts: {
+    halls: number;
+    bookings: number;
+    maintenance: number;
+    waitlist: number;
+    feedback: number;
+  };
+  sizeBytes: number;
+  checksumSha256: string;
+  storagePath?: string | null;
+  payload?: BackupSnapshotPayload;
+  createdAt: string;
 }

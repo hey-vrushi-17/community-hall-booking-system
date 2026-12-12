@@ -19,6 +19,7 @@ import {
   BarChart3,
   QrCode,
   MessageSquareText,
+  DatabaseBackup,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -96,6 +97,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/compliance',
       label: 'Compliance & Breaches',
       icon: Scale,
+    },
+    {
+      href: '/admin/backups',
+      label: 'Backups & Exports',
+      icon: DatabaseBackup,
     },
   ];
 
