@@ -739,3 +739,106 @@ export async function sendWaitlistSlotOpenEmail(params: {
 
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
+
+export async function sendMaintenanceImpactEmail(params: {
+  booking: Booking;
+  maintenance: {
+    title: string;
+    reason: string;
+    hallName?: string;
+    startTime: string;
+    endTime: string;
+  };
+}): Promise<EmailDispatchResult> {
+  const { booking, maintenance } = params;
+  const appUrl =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const trackUrl = `${appUrl}/track?ref=${encodeURIComponent(booking.referenceNumber)}`;
+  const tzLabel = getTimezoneLabel();
+  const maintWindowText = `${formatDateInAppTz(maintenance.startTime)} ${formatTimeInAppTz(
+    maintenance.startTime
+  )} – ${formatDateInAppTz(maintenance.endTime)} ${formatTimeInAppTz(
+    maintenance.endTime
+  )} (${tzLabel})`;
+
+  const subject = `Important Maintenance Notice for Booking ${booking.referenceNumber} (${maintenance.hallName || booking.hallName || 'Community Hall'})`;
+
+  const text = [
+    `Hello ${booking.requesterName},`,
+    '',
+    `A facility maintenance closure has been scheduled that overlaps with your approved booking (${booking.referenceNumber}) for "${booking.eventName}" at ${maintenance.hallName || booking.hallName || 'Community Hall'}.`,
+    '',
+    `Maintenance Work: ${maintenance.title}`,
+    `Details: ${maintenance.reason}`,
+    `Closure Window: ${maintWindowText}`,
+    '',
+    `Please review your booking status or request a reschedule/cancellation here: ${trackUrl}`,
+    '',
+    'CivicSpaces Facility Operations',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #B42318;">Facility Maintenance Notice</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(booking.requesterName)},<br/><br/>
+        A maintenance closure has been scheduled that may affect your approved booking <strong>${escapeHtml(booking.referenceNumber)}</strong> (<em>${escapeHtml(booking.eventName)}</em>) at <strong>${escapeHtml(maintenance.hallName || booking.hallName || 'Community Hall')}</strong>.
+      </p>
+      <div style="background: #FAEEE8; border: 1px solid #F1CEBF; padding: 12px; border-radius: 8px; font-size: 13px; margin: 14px 0;">
+        <strong>Work Scheduled:</strong> ${escapeHtml(maintenance.title)}<br/>
+        <strong>Description:</strong> ${escapeHtml(maintenance.reason)}<br/>
+        <strong>Closure Window:</strong> ${escapeHtml(maintWindowText)}
+      </div>
+      <a href="${escapeHtml(trackUrl)}" style="display: inline-block; margin-top: 8px; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        View Booking &amp; Reschedule Options
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [booking.requesterEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: booking.requesterEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}

@@ -193,7 +193,8 @@ export interface AuditEvent {
     | 'BreachIncident'
     | 'DamageReport'
     | 'Payment'
-    | 'Waitlist';
+    | 'Waitlist'
+    | 'CheckIn';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -338,4 +339,38 @@ export interface AdminDashboardSummary {
   recentPendingRequests: Booking[];
   upcomingApprovedBookings: Booking[];
   activeMaintenance: MaintenanceWindow[];
+}
+
+export type CheckInStatus = 'NOT_CHECKED_IN' | 'CHECKED_IN' | 'COMPLETED';
+
+export interface FollowUpTask {
+  id: string;
+  title: string;
+  assignee?: string;
+  dueDate?: string;
+  completed: boolean;
+  completedAt?: string | null;
+}
+
+export interface BookingCheckInRecord {
+  bookingId: string;
+  referenceNumber: string;
+  hallId: string;
+  hallName: string;
+  eventName: string;
+  requesterName: string;
+  requesterEmail: string;
+  startTime: string;
+  endTime: string;
+  status: CheckInStatus;
+  checkedInAt?: string | null;
+  checkedInBy?: string | null;
+  checkInNotes?: string | null;
+  verifiedVia?: 'REFERENCE' | 'QR_CODE' | 'LIST';
+  hallInspected: boolean;
+  inspectedAt?: string | null;
+  inspectedBy?: string | null;
+  inspectionSummary?: string | null;
+  followUpTasks: FollowUpTask[];
+  updatedAt: string;
 }

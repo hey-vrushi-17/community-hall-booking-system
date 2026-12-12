@@ -141,8 +141,7 @@ export function MaintenanceManagementClient({
     setIsModalOpen(true);
   };
 
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitMaintenance = async (allowOverlapWithApproved = false) => {
     setErrorMsg(null);
     setConflictBookings([]);
     setSubmitting(true);
@@ -161,6 +160,7 @@ export function MaintenanceManagementClient({
         reason: formData.reason.trim(),
         startTime: startIso,
         endTime: endIso,
+        allowOverlapWithApproved,
       };
 
       if (editingItem) {
@@ -201,7 +201,9 @@ export function MaintenanceManagementClient({
         setMaintenanceList((prev) => [data.maintenance, ...prev]);
         setFeedback({
           type: 'success',
-          message: `Maintenance "${data.maintenance.title}" scheduled. Public booking calendar updated.`,
+          message:
+            data.message ||
+            `Maintenance "${data.maintenance.title}" scheduled. Public booking calendar updated.`,
         });
       }
 
@@ -212,6 +214,11 @@ export function MaintenanceManagementClient({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitMaintenance(false);
   };
 
   const handleCancelConfirm = async () => {
@@ -537,6 +544,21 @@ export function MaintenanceManagementClient({
                         </li>
                       ))}
                     </ul>
+                    {!editingItem && (
+                      <div className="pt-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={() => submitMaintenance(true)}
+                          className="bg-[#C85A32] hover:bg-[#A63F1B] text-white text-xs"
+                        >
+                          {submitting
+                            ? 'Scheduling & Notifying...'
+                            : `Schedule Closure & Notify ${conflictBookings.length} Affected User(s)`}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

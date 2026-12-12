@@ -1211,9 +1211,16 @@ class BookingDataStore {
       reason: string;
       startTime: string;
       endTime: string;
+      allowOverlapWithApproved?: boolean;
     },
     actor?: ActorInfo
-  ): Promise<{ success: boolean; maintenance?: MaintenanceWindow; error?: string; conflicts?: Booking[] }> {
+  ): Promise<{
+    success: boolean;
+    maintenance?: MaintenanceWindow;
+    error?: string;
+    conflicts?: Booking[];
+    affectedBookings?: Booking[];
+  }> {
     const startMs = new Date(data.startTime).getTime();
     const endMs = new Date(data.endTime).getTime();
 
@@ -1229,10 +1236,10 @@ class BookingDataStore {
       return startMs < bEnd && endMs > bStart;
     });
 
-    if (conflicts.length > 0) {
+    if (conflicts.length > 0 && !data.allowOverlapWithApproved) {
       return {
         success: false,
-        error: `Cannot schedule maintenance: Overlaps with confirmed event "${conflicts[0].eventName}" (${conflicts[0].referenceNumber}).`,
+        error: `Overlaps with ${conflicts.length} approved booking(s), including "${conflicts[0].eventName}" (${conflicts[0].referenceNumber}).`,
         conflicts,
       };
     }
@@ -1324,6 +1331,7 @@ class BookingDataStore {
       return {
         success: true,
         maintenance: mapMaintenanceFromDb(inserted as unknown as DatabaseMaintenanceRow, hallName),
+        affectedBookings: conflicts,
       };
     }
 
@@ -1343,7 +1351,7 @@ class BookingDataStore {
       },
     });
 
-    return { success: true, maintenance: newWindow };
+    return { success: true, maintenance: newWindow, affectedBookings: conflicts };
   }
 
   public async updateMaintenanceWindow(
@@ -1710,6 +1718,7 @@ export const createMaintenanceWindow = (
     reason: string;
     startTime: string;
     endTime: string;
+    allowOverlapWithApproved?: boolean;
   },
   actor?: ActorInfo
 ) => bookingStore.createMaintenanceWindow(data, actor);

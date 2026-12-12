@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
-import { getAllMaintenance, createMaintenanceWindow } from '@/lib/services/booking-store';
+import {
+  getAllMaintenance,
+  createMaintenanceWindow,
+  bookingStore,
+} from '@/lib/services/booking-store';
 import { maintenanceFormSchema } from '@/lib/validation/booking-schema';
+import { sendMaintenanceImpactEmail } from '@/lib/services/email-service';
 
 export async function GET() {
   const session = await getAdminSession();
@@ -32,10 +37,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await createMaintenanceWindow(parsed.data, {
-      id: session.user.id,
-      email: session.user.email,
-    });
+    const allowOverlapWithApproved = Boolean(body?.allowOverlapWithApproved);
+    const result = await createMaintenanceWindow(
+      {
+        ...parsed.data,
+        allowOverlapWithApproved,
+      },
+      {
+        id: session.user.id,
+        email: session.user.email,
+      }
+    );
 
     if (!result.success) {
       return NextResponse.json(
@@ -47,11 +59,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const affectedBookings = result.conflicts || result.affectedBookings || [];
+    let notifiedCount = 0;
+    let failedEmailCount = 0;
+
+    if (result.maintenance && affectedBookings.length > 0) {
+      for (const booking of affectedBookings) {
+        const emailResult = await sendMaintenanceImpactEmail({
+          booking,
+          maintenance: result.maintenance,
+        });
+        if (emailResult.sent) {
+          notifiedCount += 1;
+        } else {
+          failedEmailCount += 1;
+        }
+      }
+
+      await bookingStore.recordAuditEvent({
+        actorId: session.user.id,
+        actorEmail: session.user.email,
+        action: 'MAINTENANCE_AFFECTED_USERS_NOTIFIED',
+        entityType: 'MaintenanceWindow',
+        entityId: result.maintenance.id,
+        summary: `Maintenance "${result.maintenance.title}" overlapped ${affectedBookings.length} approved booking(s): ${notifiedCount} notified, ${failedEmailCount} failed`,
+        metadata: {
+          affectedReferences: affectedBookings.map((b) => b.referenceNumber),
+          notifiedCount,
+          failedEmailCount,
+        },
+      });
+    }
+
     return NextResponse.json(
       {
         success: true,
         maintenance: result.maintenance,
-        message: 'Maintenance window scheduled successfully. Public calendar updated.',
+        affectedBookings,
+        notifiedCount,
+        failedEmailCount,
+        message:
+          affectedBookings.length > 0
+            ? `Maintenance scheduled. ${notifiedCount} affected booking holder(s) notified${
+                failedEmailCount > 0 ? ` (${failedEmailCount} email delivery failed)` : ''
+              }.`
+            : 'Maintenance window scheduled successfully. Public calendar updated.',
       },
       { status: 201 }
     );
