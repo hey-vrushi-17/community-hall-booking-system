@@ -316,3 +316,73 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
     `Notified next waitlist user ${updated.requesterEmail} for ${updated.hallName} on ${updated.bookingDate} (expires ${expiresIso})`
   );
 }
+
+export async function markWaitlistConvertedIfMatching(params: {
+  hallId: string;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  requesterEmail: string;
+  userId?: string | null;
+}): Promise<WaitlistEntry | null> {
+  const emailLower = params.requesterEmail.trim().toLowerCase();
+  const all = await getAllWaitlistEntries();
+  const match = all.find(
+    (w) =>
+      w.hallId === params.hallId &&
+      w.bookingDate === params.bookingDate &&
+      (w.status === 'NOTIFIED' || w.status === 'WAITING') &&
+      w.startTime < params.endTime &&
+      w.endTime > params.startTime &&
+      (w.requesterEmail.toLowerCase() === emailLower ||
+        (params.userId && w.userId === params.userId))
+  );
+
+  if (!match) return null;
+
+  return persistWaitlistEntry(
+    {
+      ...match,
+      status: 'CONVERTED',
+      updatedAt: new Date().toISOString(),
+    },
+    'WAITLIST_CONVERTED',
+    `Waitlist entry converted to booking request by ${match.requesterEmail} for ${match.hallName} on ${match.bookingDate}`
+  );
+}
+
+export async function cancelWaitlistEntry(params: {
+  id: string;
+  userId: string;
+  userEmail?: string | null;
+}): Promise<{ cancelled: WaitlistEntry; wasNotified: boolean } | null> {
+  const all = await getAllWaitlistEntries();
+  const target = all.find((w) => w.id === params.id);
+  if (!target) return null;
+
+  const emailMatches =
+    params.userEmail &&
+    target.requesterEmail.toLowerCase() === params.userEmail.trim().toLowerCase();
+  const userMatches = target.userId && target.userId === params.userId;
+
+  if (!emailMatches && !userMatches) {
+    throw new Error('FORBIDDEN');
+  }
+
+  if (target.status !== 'WAITING' && target.status !== 'NOTIFIED') {
+    return { cancelled: target, wasNotified: false };
+  }
+
+  const wasNotified = target.status === 'NOTIFIED';
+  const saved = await persistWaitlistEntry(
+    {
+      ...target,
+      status: 'CANCELLED',
+      updatedAt: new Date().toISOString(),
+    },
+    'WAITLIST_CANCELLED',
+    `${target.requesterEmail} left waitlist for ${target.hallName} on ${target.bookingDate}`
+  );
+
+  return { cancelled: saved, wasNotified };
+}

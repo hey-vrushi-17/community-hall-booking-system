@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn } from 'lucide-react';
+import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus } from 'lucide-react';
 import { Hall, UploadedBookingDocument } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,12 +19,16 @@ interface StandaloneBookingFormProps {
   halls: Hall[];
   initialHallId?: string;
   initialDate?: string;
+  initialStartTime?: string;
+  initialEndTime?: string;
 }
 
 export function StandaloneBookingForm({
   halls,
   initialHallId,
   initialDate,
+  initialStartTime,
+  initialEndTime,
 }: StandaloneBookingFormProps) {
   const router = useRouter();
   const defaultHall = halls.find((h) => h.id === initialHallId) || halls[0];
@@ -40,8 +44,8 @@ export function StandaloneBookingForm({
     eventType: 'Community Meeting',
     expectedAttendees: defaultHall ? Math.min(50, defaultHall.capacity) : 25,
     bookingDate: initialDate || getAppTodayDateString(),
-    startTime: defaultHall?.operatingHours?.open || '10:00',
-    endTime: '14:00',
+    startTime: initialStartTime || defaultHall?.operatingHours?.open || '10:00',
+    endTime: initialEndTime || '14:00',
     specialRequests: '',
     agreeToTerms: false,
     marketingOptIn: false,
@@ -50,6 +54,9 @@ export function StandaloneBookingForm({
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
   const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [isSlotConflict, setIsSlotConflict] = React.useState(false);
+  const [joiningWaitlist, setJoiningWaitlist] = React.useState(false);
+  const [waitlistFeedback, setWaitlistFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
@@ -86,6 +93,8 @@ export function StandaloneBookingForm({
     e.preventDefault();
     if (isSubmitting || !selectedHall) return;
     setSubmitError(null);
+    setIsSlotConflict(false);
+    setWaitlistFeedback(null);
     setFormErrors({});
 
     const errors: Record<string, string> = {};
@@ -140,6 +149,7 @@ export function StandaloneBookingForm({
           });
           setFormErrors(apiErrors);
         }
+        setIsSlotConflict(res.status === 409);
         setSubmitError(data.details || data.error || 'Unable to submit booking request.');
         return;
       }
@@ -209,9 +219,70 @@ export function StandaloneBookingForm({
 
       {submitError && (
         <Alert variant="error" title="Unable to Submit Request" className="text-xs">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{submitError}</span>
+          <div className="space-y-2.5">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+            {isSlotConflict && (
+              <div className="pt-1 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={joiningWaitlist}
+                  onClick={async () => {
+                    setWaitlistFeedback(null);
+                    if (!requesterName.trim() || !requesterEmail.trim()) {
+                      setWaitlistFeedback({
+                        type: 'error',
+                        text: 'Please fill in your full name and email address below before joining the waitlist.',
+                      });
+                      return;
+                    }
+                    setJoiningWaitlist(true);
+                    try {
+                      const res = await fetch('/api/waitlist', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          hallId: formData.hallId,
+                          bookingDate: formData.bookingDate,
+                          startTime: formData.startTime,
+                          endTime: formData.endTime,
+                          requesterName: requesterName.trim(),
+                          requesterEmail: requesterEmail.trim(),
+                          requesterPhone: requesterPhone.trim(),
+                        }),
+                      });
+                      const data = await res.json();
+                      setWaitlistFeedback(
+                        res.ok
+                          ? { type: 'success', text: data.message || 'Added to waitlist.' }
+                          : { type: 'error', text: data.error || 'Could not join waitlist.' }
+                      );
+                    } catch {
+                      setWaitlistFeedback({ type: 'error', text: 'Network error joining waitlist.' });
+                    } finally {
+                      setJoiningWaitlist(false);
+                    }
+                  }}
+                  className="bg-white text-[#7A2E14] border-[#F1CEBF] hover:bg-[#FAEEE8] text-xs gap-1.5"
+                >
+                  <BellPlus className="w-3.5 h-3.5" />
+                  {joiningWaitlist ? 'Joining Waitlist...' : 'Join Waitlist for This Slot'}
+                </Button>
+              </div>
+            )}
+            {waitlistFeedback && (
+              <p
+                className={`text-[11px] font-semibold ${
+                  waitlistFeedback.type === 'success' ? 'text-[#1A3B2B]' : 'text-[#B42318]'
+                }`}
+              >
+                {waitlistFeedback.text}
+              </p>
+            )}
           </div>
         </Alert>
       )}

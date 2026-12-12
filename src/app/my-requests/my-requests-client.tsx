@@ -51,6 +51,7 @@ export function MyRequestsClient() {
   const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
   const [damageReports, setDamageReports] = React.useState<DamageReport[]>([]);
   const [waitlistEntries, setWaitlistEntries] = React.useState<WaitlistEntry[]>([]);
+  const [leavingWaitlistId, setLeavingWaitlistId] = React.useState<string | null>(null);
   const [disputeTarget, setDisputeTarget] = React.useState<DamageReport | null>(null);
   const [disputeReason, setDisputeReason] = React.useState('');
   const [disputeSubmitting, setDisputeSubmitting] = React.useState(false);
@@ -618,14 +619,44 @@ export function MyRequestsClient() {
                         </p>
                       )}
                     </div>
-                    {w.status === 'NOTIFIED' && (
-                      <Link href={claimHref} className="shrink-0">
-                        <Button size="sm" className="text-xs bg-[#1A3B2B] hover:bg-[#132B20] text-white gap-1">
-                          Claim Slot
-                          <ArrowRight className="w-3.5 h-3.5" />
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {w.status === 'NOTIFIED' && (
+                        <Link href={claimHref}>
+                          <Button size="sm" className="text-xs bg-[#1A3B2B] hover:bg-[#132B20] text-white gap-1">
+                            Claim Slot
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Button>
+                        </Link>
+                      )}
+                      {(w.status === 'WAITING' || w.status === 'NOTIFIED') && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={leavingWaitlistId === w.id}
+                          onClick={async () => {
+                            setLeavingWaitlistId(w.id);
+                            try {
+                              const res = await fetch(`/api/waitlist?id=${encodeURIComponent(w.id)}`, {
+                                method: 'DELETE',
+                              });
+                              if (res.ok) {
+                                setWaitlistEntries((prev) =>
+                                  prev.map((item) =>
+                                    item.id === w.id ? { ...item, status: 'CANCELLED' } : item
+                                  )
+                                );
+                              }
+                            } finally {
+                              setLeavingWaitlistId(null);
+                            }
+                          }}
+                          className="text-xs text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                        >
+                          {leavingWaitlistId === w.id ? 'Leaving...' : 'Leave Waitlist'}
                         </Button>
-                      </Link>
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })}

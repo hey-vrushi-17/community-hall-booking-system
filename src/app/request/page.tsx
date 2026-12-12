@@ -14,11 +14,16 @@ export const metadata: Metadata = {
 export const instant = false;
 
 interface PageProps {
-  searchParams: Promise<{ hallId?: string; date?: string }>;
+  searchParams: Promise<{
+    hallId?: string;
+    date?: string;
+    startTime?: string;
+    endTime?: string;
+  }>;
 }
 
 async function RequestFormContent({ searchParams }: PageProps) {
-  const { hallId, date } = await searchParams;
+  const { hallId, date, startTime, endTime } = await searchParams;
   const { halls, dbError } = await getAllHallsSafe();
 
   if (dbError) {
@@ -31,7 +36,15 @@ async function RequestFormContent({ searchParams }: PageProps) {
     );
   }
 
-  return <StandaloneBookingForm halls={halls} initialHallId={hallId} initialDate={date} />;
+  return (
+    <StandaloneBookingForm
+      halls={halls}
+      initialHallId={hallId}
+      initialDate={date}
+      initialStartTime={startTime}
+      initialEndTime={endTime}
+    />
+  );
 }
 
 export default function RequestBookingPage({ searchParams }: PageProps) {

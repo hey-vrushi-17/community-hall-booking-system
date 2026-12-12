@@ -21,6 +21,7 @@ import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
+import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -138,6 +139,19 @@ export async function POST(request: NextRequest) {
     }
 
     const newBooking = await createBookingRequest(data, userId);
+
+    try {
+      await markWaitlistConvertedIfMatching({
+        hallId: data.hallId,
+        bookingDate: data.bookingDate,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        requesterEmail: data.requesterEmail,
+        userId,
+      });
+    } catch {
+      // Non-blocking: booking creation still succeeds
+    }
 
     // Record GDPR Art. 6(1)(b) terms/payment acknowledgement and optional unbundled Art. 6(1)(a) marketing opt-in
     try {
