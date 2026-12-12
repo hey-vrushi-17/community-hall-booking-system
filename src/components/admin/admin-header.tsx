@@ -21,6 +21,7 @@ import {
   MessageSquareText,
   DatabaseBackup,
   FileText,
+  ListChecks,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -83,6 +84,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/inspections',
       label: 'Inspections',
       icon: ClipboardCheck,
+    },
+    {
+      href: '/admin/tasks',
+      label: 'Tasks',
+      icon: ListChecks,
     },
     {
       href: '/admin/feedback',

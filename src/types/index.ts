@@ -198,7 +198,8 @@ export interface AuditEvent {
     | 'Feedback'
     | 'MultiBooking'
     | 'Backup'
-    | 'DocumentTemplate';
+    | 'DocumentTemplate'
+    | 'StaffTask';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -488,6 +489,27 @@ export interface DocumentTemplate {
   mimeType?: string | null;
   fileSize?: number | null;
   attachedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffTaskCategory = 'INSPECTION' | 'SETUP' | 'CLEANING' | 'MAINTENANCE';
+export type StaffTaskStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED';
+
+export interface StaffTask {
+  id: string;
+  title: string;
+  category: StaffTaskCategory;
+  hallId?: string | null;
+  hallName?: string | null;
+  bookingId?: string | null;
+  bookingReference?: string | null;
+  assignedTo: string;
+  dueDate: string;
+  notes?: string | null;
+  status: StaffTaskStatus;
+  createdBy: string;
+  completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
