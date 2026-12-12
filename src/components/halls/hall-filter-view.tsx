@@ -15,6 +15,7 @@ import {
   Accessibility,
   ArrowUpDown,
   Users,
+  Share2,
 } from 'lucide-react';
 import { Hall } from '@/types';
 import { HallCard } from './hall-card';
@@ -107,6 +108,7 @@ export function HallFilterView({
   const [dateError, setDateError] = React.useState<string | null>(null);
   const [comparedHalls, setComparedHalls] = React.useState<Hall[]>([]);
   const [isCompareOpen, setIsCompareOpen] = React.useState(false);
+  const [shareCopied, setShareCopied] = React.useState(false);
   const [favoriteIds, setFavoriteIds] = React.useState<string[]>([]);
   const router = useRouter();
   const { user: signedInUser } = useSupabaseUser();
@@ -623,13 +625,30 @@ export function HallFilterView({
           )}
         </span>
         {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="text-[#C85A32] hover:text-[#AF4924] font-semibold underline decoration-dotted"
-          >
-            Clear active filters
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && navigator.clipboard) {
+                  navigator.clipboard.writeText(window.location.href).then(() => {
+                    setShareCopied(true);
+                    setTimeout(() => setShareCopied(false), 2000);
+                  });
+                }
+              }}
+              className="inline-flex items-center gap-1 text-[#1A3B2B] hover:underline font-semibold"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{shareCopied ? 'Link Copied!' : 'Share Search Link'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-[#C85A32] hover:text-[#AF4924] font-semibold underline decoration-dotted"
+            >
+              Clear active filters
+            </button>
+          </div>
         )}
       </div>
 
