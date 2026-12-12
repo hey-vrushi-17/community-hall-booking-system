@@ -277,6 +277,15 @@ export async function sendBookingReceiptEmail(
     `Total Amount: Rs. ${receipt.totalAmount.toLocaleString('en-IN')}`,
     `Payment Status: ${receipt.paymentStatus}`,
     `Payment Method: ${receipt.paymentMethod}`,
+    ...(isConfirmed
+      ? [
+          '',
+          'Next Steps:',
+          '1. Save or print the attached PDF receipt for venue check-in.',
+          '2. Settle any applicable rental and refundable security deposit per Payment Terms.',
+          '3. Arrive at the hall on schedule with your booking reference and valid ID.',
+        ]
+      : []),
     ...(decisionNotes ? ['', `Staff Notes: ${decisionNotes}`] : []),
     '',
     `View / Print Receipt (Secure Link): ${secureReceiptUrl}`,
@@ -322,6 +331,11 @@ export async function sendBookingReceiptEmail(
         </div>
         <p style="margin: 10px 0 4px; font-size: 12px; color: #4D4841;"><strong>Payment Status:</strong> ${escapeHtml(receipt.paymentStatus)}</p>
         <p style="margin: 0; font-size: 12px; color: #4D4841;"><strong>Payment Method:</strong> ${escapeHtml(receipt.paymentMethod)}</p>
+        ${
+          isConfirmed
+            ? `<div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #E5DFD5; font-size: 12px; color: #1C1917;"><strong>Next Steps:</strong><ol style="margin: 6px 0 0; padding-left: 18px; color: #4D4841;"><li>Save or print the attached PDF receipt for venue check-in.</li><li>Settle the rental fee and refundable deposit per Payment Terms.</li><li>Present your booking reference (${escapeHtml(receipt.referenceNumber)}) upon arrival.</li></ol></div>`
+            : ''
+        }
         ${decisionNotes ? `<p style="margin: 10px 0 0; font-size: 12px; color: #4D4841;"><strong>Staff Notes:</strong> ${escapeHtml(decisionNotes)}</p>` : ''}
       </div>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">

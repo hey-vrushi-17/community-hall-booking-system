@@ -553,6 +553,36 @@ export function RequestQueueClient({
                     >
                       Request Changes &amp; Notify Visitor
                     </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={resendState.status === 'loading'}
+                      onClick={() => handleResendEmail(selectedBooking.id)}
+                      className="w-full text-xs gap-1.5"
+                    >
+                      {resendState.status === 'loading' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Sending Receipt Email...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>Resend Confirmation Receipt</span>
+                        </>
+                      )}
+                    </Button>
+                    {resendState.status === 'success' && resendState.message && (
+                      <p className="text-[11px] text-[#1A3B2B] font-medium">
+                        {resendState.message}
+                      </p>
+                    )}
+                    {resendState.status === 'error' && resendState.message && (
+                      <p className="text-[11px] text-[#B42318] font-medium">
+                        {resendState.message}
+                      </p>
+                    )}
                   </div>
                 ) : selectedBooking.status === 'APPROVED' ? (
                   <div className="space-y-2">
