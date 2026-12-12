@@ -14,7 +14,7 @@ import {
   Mail,
   Loader2,
 } from 'lucide-react';
-import { Booking, Hall, UploadedBookingDocument } from '@/types';
+import { Booking, BookingPaymentRecord, Hall, UploadedBookingDocument } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DecisionModal } from './decision-modal';
@@ -43,6 +43,13 @@ export function RequestQueueClient({
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
   const [feedbackVariant, setFeedbackVariant] = React.useState<'success' | 'warning'>('success');
   const [selectedDocs, setSelectedDocs] = React.useState<UploadedBookingDocument[]>([]);
+  const [selectedPayment, setSelectedPayment] = React.useState<BookingPaymentRecord | null>(null);
+  const [refundAmount, setRefundAmount] = React.useState('');
+  const [refundReason, setRefundReason] = React.useState('');
+  const [refundState, setRefundState] = React.useState<{
+    status: 'idle' | 'loading' | 'success' | 'error';
+    message?: string;
+  }>({ status: 'idle' });
   const [resendState, setResendState] = React.useState<{
     status: 'idle' | 'loading' | 'success' | 'error';
     message?: string;
@@ -51,8 +58,12 @@ export function RequestQueueClient({
 
   React.useEffect(() => {
     setResendState({ status: 'idle' });
+    setRefundState({ status: 'idle' });
+    setRefundAmount('');
+    setRefundReason('');
     if (!selectedBooking) {
       setSelectedDocs([]);
+      setSelectedPayment(null);
       return;
     }
     let active = true;
@@ -65,6 +76,16 @@ export function RequestQueueClient({
       })
       .catch(() => {
         if (active) setSelectedDocs([]);
+      });
+    fetch(`/api/payments?bookingId=${encodeURIComponent(selectedBooking.id)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active) setSelectedPayment(data?.payment || null);
+      })
+      .catch(() => {
+        if (active) setSelectedPayment(null);
       });
     return () => {
       active = false;
@@ -177,6 +198,40 @@ export function RequestQueueClient({
       setResendState({
         status: 'error',
         message: 'Network error while resending email. Booking status remains unchanged.',
+      });
+    }
+  };
+
+  const handleIssueRefund = async (bookingId: string) => {
+    setRefundState({ status: 'loading' });
+    try {
+      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Number(refundAmount) || undefined,
+          reason: refundReason || 'Refund processed by administration',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setRefundState({
+          status: 'error',
+          message: data.error || 'Unable to process refund.',
+        });
+        return;
+      }
+      if (data.payment) setSelectedPayment(data.payment);
+      setRefundAmount('');
+      setRefundReason('');
+      setRefundState({
+        status: 'success',
+        message: data.message || 'Refund processed and receipt sent.',
+      });
+    } catch {
+      setRefundState({
+        status: 'error',
+        message: 'Network error while processing refund.',
       });
     }
   };
@@ -631,6 +686,54 @@ export function RequestQueueClient({
                         </p>
                       )}
                     </div>
+
+                    {selectedPayment && (
+                      <div className="p-2.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] space-y-2 text-[11px]">
+                        <div className="flex items-center justify-between font-bold text-[#1C1917]">
+                          <span>Payment ({selectedPayment.paymentStatus})</span>
+                          <span>₹{selectedPayment.amountPaid.toLocaleString('en-IN')} / ₹{selectedPayment.totalAmount.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="text-[#615B52]">
+                          Balance: ₹{selectedPayment.balanceDue.toLocaleString('en-IN')} • Refunded: ₹{selectedPayment.refundedAmount.toLocaleString('en-IN')}
+                        </div>
+                        {selectedPayment.amountPaid - selectedPayment.refundedAmount > 0 && (
+                          <div className="space-y-1.5 pt-1 border-t border-[#E5DFD5]">
+                            <input
+                              type="number"
+                              min={1}
+                              max={selectedPayment.amountPaid - selectedPayment.refundedAmount}
+                              value={refundAmount}
+                              onChange={(e) => setRefundAmount(e.target.value)}
+                              placeholder={`Refund ₹ (max ${selectedPayment.amountPaid - selectedPayment.refundedAmount})`}
+                              className="w-full px-2 py-1 rounded border border-[#E5DFD5] bg-white text-[11px]"
+                            />
+                            <input
+                              type="text"
+                              value={refundReason}
+                              onChange={(e) => setRefundReason(e.target.value)}
+                              placeholder="Refund reason (optional)"
+                              className="w-full px-2 py-1 rounded border border-[#E5DFD5] bg-white text-[11px]"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={refundState.status === 'loading'}
+                              onClick={() => handleIssueRefund(selectedBooking.id)}
+                              className="w-full text-[11px] text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                            >
+                              {refundState.status === 'loading' ? 'Processing Refund...' : 'Issue Stripe Refund'}
+                            </Button>
+                            {refundState.status === 'success' && refundState.message && (
+                              <p className="text-[#1A3B2B] font-medium">{refundState.message}</p>
+                            )}
+                            {refundState.status === 'error' && refundState.message && (
+                              <p className="text-[#B42318] font-medium">{refundState.message}</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <Button
                       variant="outline"

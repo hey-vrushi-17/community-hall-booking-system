@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { Booking, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, Hall } from '@/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import {
   buildBookingReceiptData,
@@ -239,13 +239,14 @@ export async function sendBookingNotificationEmail(
 export async function sendBookingReceiptEmail(
   booking: Booking,
   hall?: Hall | null,
-  decisionNotes?: string
+  decisionNotes?: string,
+  payment?: BookingPaymentRecord | null
 ): Promise<EmailDispatchResult> {
   if (!booking.requesterEmail) {
     return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
   }
 
-  const receipt = buildBookingReceiptData(booking, hall);
+  const receipt = buildBookingReceiptData(booking, hall, payment);
   const secureReceiptUrl = getSecureReceiptUrl(booking, 'html');
   const statusUrl = getStatusPageUrl(booking.referenceNumber);
   const pdfBuffer = Buffer.from(await generateReceiptPdfBuffer(receipt));

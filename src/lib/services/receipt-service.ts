@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { Booking, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, Hall } from '@/types';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 
@@ -21,6 +21,9 @@ export interface BookingReceiptData {
   totalAmount: number;
   paymentStatus: string;
   paymentMethod: string;
+  amountPaid: number;
+  refundedAmount: number;
+  balanceDue: number;
   issuedAt: string;
   bookingStatus: Booking['status'];
 }
@@ -95,7 +98,8 @@ export function getSecureReceiptUrl(booking: Booking, format: 'pdf' | 'html' = '
 
 export function buildBookingReceiptData(
   booking: Booking,
-  hall?: Hall | null
+  hall?: Hall | null,
+  payment?: BookingPaymentRecord | null
 ): BookingReceiptData {
   const startMs = new Date(booking.startTime).getTime();
   const endMs = new Date(booking.endTime).getTime();
@@ -113,18 +117,33 @@ export function buildBookingReceiptData(
   const securityDeposit =
     feeSummary?.securityDeposit ??
     (hourlyRate > 0 ? Math.max(500, Math.round(baseRentalFee * 0.25)) : 0);
-  const totalAmount = baseRentalFee + securityDeposit;
+  const totalAmount = payment?.totalAmount ?? baseRentalFee + securityDeposit;
+  const amountPaid = payment?.amountPaid ?? 0;
+  const refundedAmount = payment?.refundedAmount ?? 0;
+  const balanceDue = payment ? payment.balanceDue : totalAmount;
 
-  const paymentStatus =
-    booking.status === 'APPROVED'
-      ? 'Confirmed — Payable at Municipal Desk / Invoice'
-      : booking.status === 'PENDING'
-      ? 'Pending Review — No Payment Charged Yet'
-      : booking.status === 'CANCELLED'
-      ? 'Cancelled — No Charge Due'
-      : 'Declined — No Charge Due';
+  const paymentStatus = payment
+    ? payment.paymentStatus === 'PAID'
+      ? `Paid in Full (Rs. ${amountPaid.toLocaleString('en-IN')})`
+      : payment.paymentStatus === 'DEPOSIT_PAID'
+      ? `Deposit Paid (Rs. ${amountPaid.toLocaleString('en-IN')}; Balance Due: Rs. ${balanceDue.toLocaleString('en-IN')})`
+      : payment.paymentStatus === 'PARTIALLY_REFUNDED'
+      ? `Partially Refunded (Refunded: Rs. ${refundedAmount.toLocaleString('en-IN')})`
+      : payment.paymentStatus === 'REFUNDED'
+      ? `Refunded in Full (Rs. ${refundedAmount.toLocaleString('en-IN')})`
+      : booking.status === 'APPROVED'
+      ? `Unpaid — Balance Due: Rs. ${balanceDue.toLocaleString('en-IN')}`
+      : 'Pending Review — No Payment Charged Yet'
+    : booking.status === 'APPROVED'
+    ? 'Confirmed — Payable at Municipal Desk / Online'
+    : booking.status === 'PENDING'
+    ? 'Pending Review — No Payment Charged Yet'
+    : booking.status === 'CANCELLED'
+    ? 'Cancelled — No Charge Due'
+    : 'Declined — No Charge Due';
 
-  const paymentMethod = 'Municipal Portal Invoice / UPI / Bank Transfer';
+  const paymentMethod =
+    payment?.paymentMethod || 'Stripe Online Payment / Municipal Portal Invoice';
 
   return {
     bookingId: booking.id,
@@ -146,6 +165,9 @@ export function buildBookingReceiptData(
     baseRentalFee,
     securityDeposit,
     totalAmount,
+    amountPaid,
+    refundedAmount,
+    balanceDue,
     paymentStatus,
     paymentMethod,
     issuedAt: formatDateInAppTz(new Date().toISOString(), {

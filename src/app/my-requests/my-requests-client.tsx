@@ -18,7 +18,7 @@ import {
   ArrowRight,
   Edit3,
 } from 'lucide-react';
-import { Booking, DamageReport, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, DamageReport, Hall } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -45,6 +45,8 @@ export function MyRequestsClient() {
   });
   const supabase = React.useMemo(() => createClient(), []);
   const [bookings, setBookings] = React.useState<Booking[]>([]);
+  const [paymentsByBooking, setPaymentsByBooking] = React.useState<Record<string, BookingPaymentRecord>>({});
+  const [payingKey, setPayingKey] = React.useState<string | null>(null);
   const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
   const [damageReports, setDamageReports] = React.useState<DamageReport[]>([]);
   const [removingFavId, setRemovingFavId] = React.useState<string | null>(null);
@@ -141,9 +143,25 @@ export function MyRequestsClient() {
     if (bookingError) {
       setAuthError(`Failed to load your booking requests: ${bookingError.message}`);
     } else if (bookingRows) {
-      setBookings(
-        (bookingRows as unknown as DatabaseBookingRow[]).map((row) => mapBookingFromDb(row))
-      );
+      const mapped = (bookingRows as unknown as DatabaseBookingRow[]).map((row) => mapBookingFromDb(row));
+      setBookings(mapped);
+      const approved = mapped.filter((b) => b.status === 'APPROVED');
+      if (approved.length > 0) {
+        Promise.all(
+          approved.map((b) =>
+            fetch(`/api/payments?bookingId=${encodeURIComponent(b.id)}`, { cache: 'no-store' })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => (d?.payment ? ([b.id, d.payment] as const) : null))
+              .catch(() => null)
+          )
+        ).then((entries) => {
+          const map: Record<string, BookingPaymentRecord> = {};
+          for (const entry of entries) {
+            if (entry) map[entry[0]] = entry[1];
+          }
+          setPaymentsByBooking(map);
+        });
+      }
     }
   }, [supabase]);
 
@@ -180,6 +198,62 @@ export function MyRequestsClient() {
       subscription.unsubscribe();
     };
   }, [supabase, refreshUserAndBookings]);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentParam = params.get('payment');
+    const sessionId = params.get('session_id');
+    if (paymentParam === 'success' && sessionId) {
+      fetch('/api/payments/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.confirmed && data?.payment) {
+            setPaymentsByBooking((prev) => ({ ...prev, [data.payment.bookingId]: data.payment }));
+            setActionBanner(data.message || 'Payment confirmed and receipt sent.');
+          } else if (data?.error) {
+            setAuthError(data.error);
+          }
+        })
+        .catch(() => setAuthError('Unable to verify payment status with provider.'))
+        .finally(() => {
+          params.delete('payment');
+          params.delete('session_id');
+          const clean = params.toString();
+          window.history.replaceState(
+            null,
+            '',
+            clean ? `${window.location.pathname}?${clean}` : window.location.pathname
+          );
+        });
+    }
+  }, []);
+
+  const handleStartPayment = async (bookingId: string, payType: 'FULL' | 'DEPOSIT') => {
+    setPayingKey(`${bookingId}-${payType}`);
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/payments/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId, payType }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.checkoutUrl) {
+        setAuthError(data.error || 'Unable to start payment session.');
+        return;
+      }
+      window.location.href = data.checkoutUrl;
+    } catch {
+      setAuthError('Network error while starting payment.');
+    } finally {
+      setPayingKey(null);
+    }
+  };
 
   const handleSignOut = async () => {
     if (supabase) {
@@ -687,6 +761,74 @@ export function MyRequestsClient() {
                       <strong className="text-[#1C1917]">Decision / Status Note:</strong> {b.decisionNotes}
                     </div>
                   )}
+
+                  {b.status === 'APPROVED' && paymentsByBooking[b.id] && (() => {
+                    const p = paymentsByBooking[b.id];
+                    return (
+                      <div className="p-3.5 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5] space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#1C1917]">
+                            Payment &amp; Balance Summary
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-[#E5DFD5] text-[#1A3B2B]">
+                            {p.paymentStatus.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-[#615B52]">
+                          <div>Total: <strong className="text-[#1C1917]">₹{p.totalAmount.toLocaleString('en-IN')}</strong></div>
+                          <div>Deposit: <strong className="text-[#1C1917]">₹{p.depositAmount.toLocaleString('en-IN')}</strong></div>
+                          <div>Paid: <strong className="text-[#1A3B2B]">₹{p.amountPaid.toLocaleString('en-IN')}</strong></div>
+                          <div>Balance Due: <strong className="text-[#C85A32]">₹{p.balanceDue.toLocaleString('en-IN')}</strong></div>
+                        </div>
+                        {p.refundedAmount > 0 && (
+                          <div className="text-[11px] text-[#615B52]">
+                            Refunded: <strong className="text-[#1C1917]">₹{p.refundedAmount.toLocaleString('en-IN')}</strong>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {p.balanceDue > 0 && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                disabled={payingKey !== null}
+                                onClick={() => handleStartPayment(b.id, 'FULL')}
+                                className="text-xs"
+                              >
+                                {payingKey === `${b.id}-FULL`
+                                  ? 'Redirecting...'
+                                  : `Pay Balance (₹${p.balanceDue.toLocaleString('en-IN')})`}
+                              </Button>
+                              {p.amountPaid === 0 && p.depositAmount > 0 && p.depositAmount < p.balanceDue && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={payingKey !== null}
+                                  onClick={() => handleStartPayment(b.id, 'DEPOSIT')}
+                                  className="text-xs"
+                                >
+                                  {payingKey === `${b.id}-DEPOSIT`
+                                    ? 'Redirecting...'
+                                    : `Pay Deposit Only (₹${p.depositAmount.toLocaleString('en-IN')})`}
+                                </Button>
+                              )}
+                            </>
+                          )}
+                          <a
+                            href={`/api/bookings/${encodeURIComponent(b.id)}/receipt?format=html`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Button type="button" variant="outline" size="sm" className="text-xs">
+                              Printable / PDF Receipt
+                            </Button>
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

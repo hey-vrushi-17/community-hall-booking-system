@@ -53,6 +53,35 @@ export interface UploadedBookingDocument {
 
 export type DamageReportStatus = 'NO_DAMAGE' | 'UNDER_REVIEW' | 'PENALTY_ASSESSED';
 
+export type BookingPaymentStatus =
+  | 'UNPAID'
+  | 'DEPOSIT_PAID'
+  | 'PAID'
+  | 'PARTIALLY_REFUNDED'
+  | 'REFUNDED';
+
+export interface BookingPaymentRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  totalAmount: number;
+  depositAmount: number;
+  rentalAmount: number;
+  amountPaid: number;
+  refundedAmount: number;
+  balanceDue: number;
+  paymentStatus: BookingPaymentStatus;
+  paymentMethod?: string | null;
+  provider?: string | null;
+  providerSessionId?: string | null;
+  providerPaymentIntentId?: string | null;
+  lastRefundId?: string | null;
+  paidAt?: string | null;
+  refundedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DamageReport {
   id: string;
   bookingId: string;
@@ -132,7 +161,8 @@ export interface AuditEvent {
     | 'Consent'
     | 'DeletionRequest'
     | 'BreachIncident'
-    | 'DamageReport';
+    | 'DamageReport'
+    | 'Payment';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;

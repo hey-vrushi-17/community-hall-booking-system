@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBookingById } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
+import { getPaymentForBooking } from '@/lib/services/payment-store';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
@@ -57,7 +58,8 @@ export async function GET(
     }
 
     const hall = await getHallById(booking.hallId);
-    const receipt = buildBookingReceiptData(booking, hall);
+    const payment = await getPaymentForBooking(booking, hall);
+    const receipt = buildBookingReceiptData(booking, hall, payment);
 
     if (format === 'pdf') {
       const pdfBytes = await generateReceiptPdfBuffer(receipt);
