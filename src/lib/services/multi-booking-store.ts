@@ -248,6 +248,7 @@ export async function createMultiBookingApplication(params: {
           .join(' — '),
         agreeToTerms: true as const,
         marketingOptIn: Boolean(params.marketingOptIn),
+        equipmentRequests: [],
         documents: (params.documents || []) as Parameters<typeof createBookingRequest>[0]['documents'],
       },
       params.userId || null

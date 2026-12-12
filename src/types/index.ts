@@ -291,6 +291,7 @@ export interface BookingFeeSummary {
   hourlyRate: number;
   durationHours: number;
   baseRentalFee: number;
+  setupAndEquipmentFee?: number;
   securityDeposit: number;
   estimatedTotalDueOnApproval: number;
   currency: 'INR';

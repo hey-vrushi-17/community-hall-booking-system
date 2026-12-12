@@ -14,6 +14,13 @@ import { DocumentUploadField } from './document-upload-field';
 import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
+import {
+  calculateSetupAndEquipmentCharges,
+  EquipmentId,
+  getAvailableEquipmentForHall,
+  getAvailableRoomLayoutsForHall,
+  RoomLayoutId,
+} from '@/lib/config/equipment-catalog';
 
 interface StandaloneBookingFormProps {
   halls: Hall[];
@@ -53,6 +60,14 @@ export function StandaloneBookingForm({
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
   const [documents, setDocuments] = React.useState<UploadedBookingDocument[]>([]);
+  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
+  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
+    tables: 0,
+    chairs: 0,
+    microphones: 0,
+    projector: 0,
+    podium: 0,
+  });
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSlotConflict, setIsSlotConflict] = React.useState(false);
   const [joiningWaitlist, setJoiningWaitlist] = React.useState(false);
@@ -116,8 +131,61 @@ export function StandaloneBookingForm({
   const requesterOrg = formData.requesterOrg ?? user?.profile.organization ?? '';
 
   const selectedHall = halls.find((h) => h.id === formData.hallId) || defaultHall;
+  const availableLayouts = React.useMemo(
+    () => (selectedHall ? getAvailableRoomLayoutsForHall(selectedHall) : []),
+    [selectedHall]
+  );
+  const availableEquipment = React.useMemo(
+    () => (selectedHall ? getAvailableEquipmentForHall(selectedHall) : []),
+    [selectedHall]
+  );
+
+  React.useEffect(() => {
+    if (!selectedHall) return;
+    const layoutValid = availableLayouts.some((l) => l.id === roomLayout && l.available);
+    if (!layoutValid) {
+      setRoomLayout('THEATER');
+    }
+    setEquipmentQuantities((prev) => {
+      const next = { ...prev };
+      for (const eq of availableEquipment) {
+        if (!eq.available) {
+          next[eq.id] = 0;
+        } else if (next[eq.id] > eq.maxQuantity) {
+          next[eq.id] = eq.maxQuantity;
+        }
+      }
+      return next;
+    });
+  }, [selectedHall?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const equipmentRequestsList = React.useMemo(
+    () =>
+      (Object.entries(equipmentQuantities) as Array<[EquipmentId, number]>)
+        .filter(([, qty]) => qty > 0)
+        .map(([id, quantity]) => ({ id, quantity })),
+    [equipmentQuantities]
+  );
+
+  const setupCharges = React.useMemo(
+    () =>
+      selectedHall
+        ? calculateSetupAndEquipmentCharges({
+            hall: selectedHall,
+            roomLayout,
+            equipmentRequests: equipmentRequestsList,
+          })
+        : { layoutFee: 0, equipmentFee: 0, totalExtraCharges: 0, lineItems: [], invalidItems: [] },
+    [selectedHall, roomLayout, equipmentRequestsList]
+  );
+
   const feeSummary = selectedHall
-    ? calculateBookingFeeSummary(selectedHall.hourlyRate, formData.startTime, formData.endTime)
+    ? calculateBookingFeeSummary(
+        selectedHall.hourlyRate,
+        formData.startTime,
+        formData.endTime,
+        setupCharges.totalExtraCharges
+      )
     : null;
 
   const handleChange = (
@@ -220,6 +288,8 @@ export function StandaloneBookingForm({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          roomLayout,
+          equipmentRequests: equipmentRequestsList,
           documents,
         }),
       });
@@ -662,6 +732,93 @@ export function StandaloneBookingForm({
         </div>
       </div>
 
+      {/* Step 2B: Room Layout & Equipment Requests */}
+      {selectedHall && bookingMode === 'SINGLE' && (
+        <div className="space-y-4">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-[#1C1917] border-b border-[#E5DFD5] pb-2">
+            2b. Setup, Room Layout &amp; Equipment ({selectedHall.name})
+          </h2>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#47433E]">
+              Room Layout Preference
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {availableLayouts.map((layout) => {
+                const isSelected = roomLayout === layout.id;
+                return (
+                  <button
+                    key={layout.id}
+                    type="button"
+                    disabled={!layout.available}
+                    onClick={() => setRoomLayout(layout.id)}
+                    className={`p-3 rounded-md border text-left text-xs transition-colors ${
+                      !layout.available
+                        ? 'bg-[#F5F2EB] border-[#E5DFD5] text-[#8A8275] opacity-60 cursor-not-allowed'
+                        : isSelected
+                        ? 'bg-[#EBF3EE] border-[#1A3B2B] text-[#1A3B2B] ring-1 ring-[#1A3B2B]'
+                        : 'bg-[#FBF9F5] border-[#E5DFD5] text-[#1C1917] hover:border-[#1A3B2B]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span>{layout.label}</span>
+                      <span>{layout.fee > 0 ? `+₹${layout.fee}` : 'Included'}</span>
+                    </div>
+                    <p className="text-[11px] text-[#615B52] mt-1">
+                      {layout.available ? layout.description : layout.unavailableReason}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#47433E]">
+              Optional Equipment Requests
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {availableEquipment.map((eq) => (
+                <div
+                  key={eq.id}
+                  className={`p-3 rounded-md border flex items-center justify-between gap-3 text-xs ${
+                    eq.available
+                      ? 'bg-[#FBF9F5] border-[#E5DFD5]'
+                      : 'bg-[#F5F2EB] border-[#E5DFD5] opacity-65'
+                  }`}
+                >
+                  <div>
+                    <span className="font-bold text-[#1C1917] block">{eq.label}</span>
+                    {eq.available ? (
+                      <span className="text-[11px] text-[#615B52]">
+                        ₹{eq.unitRate} {eq.unitLabel} (Max {eq.maxQuantity})
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-[#B42318]">
+                        Unavailable: {eq.unavailableReason}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={eq.maxQuantity}
+                    disabled={!eq.available}
+                    aria-label={`${eq.label} quantity`}
+                    value={equipmentQuantities[eq.id] || 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(eq.maxQuantity, Number(e.target.value) || 0));
+                      setEquipmentQuantities((prev) => ({ ...prev, [eq.id]: val }));
+                    }}
+                    className="w-20 h-8 px-2 rounded border border-[#D8CBB8] bg-white text-xs text-right"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Step 3: Contact Info */}
       <div className="space-y-4">
         <h2 className="text-sm font-bold uppercase tracking-wider text-[#1C1917] border-b border-[#E5DFD5] pb-2">
@@ -756,10 +913,16 @@ export function StandaloneBookingForm({
               View Payment &amp; Refund Terms →
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[#615B52]">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[#615B52]">
             <div>
               Base Rental ({feeSummary.durationHours}h × ₹{feeSummary.hourlyRate}/hr):{' '}
               <strong className="text-[#1C1917]">₹{feeSummary.baseRentalFee.toLocaleString('en-IN')}</strong>
+            </div>
+            <div>
+              Setup &amp; Equipment:{' '}
+              <strong className="text-[#1C1917]">
+                ₹{(feeSummary.setupAndEquipmentFee || 0).toLocaleString('en-IN')}
+              </strong>
             </div>
             <div>
               Refundable Security Deposit (25%, min ₹500):{' '}
@@ -770,6 +933,11 @@ export function StandaloneBookingForm({
               <strong className="text-[#1A3B2B]">₹{feeSummary.estimatedTotalDueOnApproval.toLocaleString('en-IN')}</strong>
             </div>
           </div>
+          {setupCharges.lineItems.length > 0 && (
+            <div className="pt-1 text-[11px] text-[#615B52]">
+              Includes: {setupCharges.lineItems.map((li) => `${li.label} (₹${li.amount})`).join(', ')}
+            </div>
+          )}
         </div>
       )}
 

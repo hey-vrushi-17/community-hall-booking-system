@@ -20,6 +20,7 @@ import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
+import { calculateSetupAndEquipmentCharges } from '@/lib/config/equipment-catalog';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
 import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
 import { getMultiBookingGroupByReference } from '@/lib/services/multi-booking-store';
@@ -74,9 +75,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate price estimate on the server using the hall's stored hourly rate
+    // Validate setup/equipment options and price estimate on the server
+    const setupCharges = hall
+      ? calculateSetupAndEquipmentCharges({
+          hall,
+          roomLayout: data.roomLayout,
+          equipmentRequests: data.equipmentRequests,
+        })
+      : { layoutFee: 0, equipmentFee: 0, totalExtraCharges: 0, lineItems: [], invalidItems: [] };
+
+    if (setupCharges.invalidItems.length > 0) {
+      return NextResponse.json(
+        { error: setupCharges.invalidItems[0], invalidItems: setupCharges.invalidItems },
+        { status: 422 }
+      );
+    }
+
     const serverFeeSummary = hall
-      ? calculateBookingFeeSummary(hall.hourlyRate, data.startTime, data.endTime)
+      ? calculateBookingFeeSummary(
+          hall.hourlyRate,
+          data.startTime,
+          data.endTime,
+          setupCharges.totalExtraCharges
+        )
       : null;
     if (!serverFeeSummary) {
       return NextResponse.json(
@@ -139,7 +160,26 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const newBooking = await createBookingRequest(data, userId);
+    const setupSummaryNote =
+      data.roomLayout || setupCharges.lineItems.length > 0
+        ? [
+            data.roomLayout ? `Layout: ${data.roomLayout}` : '',
+            ...setupCharges.lineItems.map((item) => `${item.label} (₹${item.amount})`),
+          ]
+            .filter(Boolean)
+            .join('; ')
+        : '';
+
+    const normalizedBookingData = setupSummaryNote
+      ? {
+          ...data,
+          specialRequests: [setupSummaryNote, data.specialRequests?.trim() || '']
+            .filter(Boolean)
+            .join(' | '),
+        }
+      : data;
+
+    const newBooking = await createBookingRequest(normalizedBookingData, userId);
 
     try {
       await markWaitlistConvertedIfMatching({

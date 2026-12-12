@@ -46,6 +46,18 @@ export const bookingFormSchema = z
     }),
     marketingOptIn: z.boolean().optional().default(false),
     estimatedTotal: z.coerce.number().nonnegative().optional(),
+    roomLayout: z
+      .enum(['THEATER', 'CLASSROOM', 'BANQUET', 'U_SHAPE', 'OPEN_FLOOR'])
+      .optional(),
+    equipmentRequests: z
+      .array(
+        z.object({
+          id: z.enum(['tables', 'chairs', 'microphones', 'projector', 'podium']),
+          quantity: z.coerce.number().int().min(0).max(2000),
+        })
+      )
+      .optional()
+      .default([]),
     documents: z
       .array(
         z.object({

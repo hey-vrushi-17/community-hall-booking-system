@@ -19,6 +19,10 @@ import { HallDetailsInteractive } from '@/components/halls/hall-details-interact
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
 import { SITE_CONFIG } from '@/lib/config/site-config';
 import { rethrowNextControlFlowError } from '@/lib/supabase/config';
+import {
+  getAvailableEquipmentForHall,
+  getAvailableRoomLayoutsForHall,
+} from '@/lib/config/equipment-catalog';
 
 export const instant = false;
 
@@ -203,6 +207,62 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
                     <span>{amenity}</span>
                   </div>
                 ))}
+              </div>
+            </section>
+
+            <section className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">
+              <h2 className="text-lg font-bold text-[#1C1917] tracking-tight">
+                Available Room Layouts &amp; Equipment Add-Ons
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="space-y-2">
+                  <h3 className="font-bold text-[#47433E] uppercase tracking-wider text-[11px]">
+                    Room Layouts
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {getAvailableRoomLayoutsForHall(hall).map((layout) => (
+                      <li
+                        key={layout.id}
+                        className={`p-2.5 rounded border flex items-center justify-between gap-2 ${
+                          layout.available
+                            ? 'bg-[#FBF9F5] border-[#E5DFD5] text-[#1C1917]'
+                            : 'bg-[#F5F2EB] border-[#E5DFD5] text-[#8A8275]'
+                        }`}
+                      >
+                        <span>{layout.label}</span>
+                        <span className="font-semibold">
+                          {!layout.available
+                            ? 'Unavailable'
+                            : layout.fee > 0
+                            ? `+₹${layout.fee}`
+                            : 'Included'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="space-y-2">
+                  <h3 className="font-bold text-[#47433E] uppercase tracking-wider text-[11px]">
+                    Equipment Options
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {getAvailableEquipmentForHall(hall).map((eq) => (
+                      <li
+                        key={eq.id}
+                        className={`p-2.5 rounded border flex items-center justify-between gap-2 ${
+                          eq.available
+                            ? 'bg-[#FBF9F5] border-[#E5DFD5] text-[#1C1917]'
+                            : 'bg-[#F5F2EB] border-[#E5DFD5] text-[#8A8275]'
+                        }`}
+                      >
+                        <span>{eq.label}</span>
+                        <span className="font-semibold">
+                          {eq.available ? `₹${eq.unitRate} ${eq.unitLabel}` : 'Not Available'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </section>
 

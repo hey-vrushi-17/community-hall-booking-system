@@ -430,7 +430,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanTier[] = [
 export function calculateBookingFeeSummary(
   hourlyRate: number,
   startTime: string,
-  endTime: string
+  endTime: string,
+  setupAndEquipmentFee = 0
 ): BookingFeeSummary | null {
   if (!startTime || !endTime || endTime <= startTime) {
     return null;
@@ -446,6 +447,7 @@ export function calculateBookingFeeSummary(
   }
   const durationHours = Math.round((durationMinutes / 60) * 100) / 100;
   const baseRentalFee = Math.round(hourlyRate * durationHours);
+  const extraFee = Math.max(0, Math.round(setupAndEquipmentFee));
   // Refundable civic security deposit: 25% of base rental fee (minimum ₹500 when hourlyRate > 0)
   const securityDeposit =
     hourlyRate > 0 ? Math.max(500, Math.round(baseRentalFee * 0.25)) : 0;
@@ -454,8 +456,9 @@ export function calculateBookingFeeSummary(
     hourlyRate,
     durationHours,
     baseRentalFee,
+    setupAndEquipmentFee: extraFee,
     securityDeposit,
-    estimatedTotalDueOnApproval: baseRentalFee + securityDeposit,
+    estimatedTotalDueOnApproval: baseRentalFee + extraFee + securityDeposit,
     currency: 'INR',
   };
 }
