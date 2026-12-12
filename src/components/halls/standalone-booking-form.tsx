@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus, Plus, Trash2, Layers } from 'lucide-react';
+import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus, Plus, Trash2, Layers, ShieldAlert } from 'lucide-react';
 import { Hall, UploadedBookingDocument } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -131,6 +131,16 @@ export function StandaloneBookingForm({
   const requesterOrg = formData.requesterOrg ?? user?.profile.organization ?? '';
 
   const selectedHall = halls.find((h) => h.id === formData.hallId) || defaultHall;
+  const effectiveCapacityLimit = React.useMemo(() => {
+    if (bookingMode === 'MULTI') {
+      const caps = multiSlots
+        .map((s) => halls.find((h) => h.id === s.hallId)?.capacity)
+        .filter((c): c is number => typeof c === 'number');
+      return caps.length > 0 ? Math.min(...caps) : selectedHall?.capacity || 2000;
+    }
+    return selectedHall?.capacity || 2000;
+  }, [bookingMode, multiSlots, halls, selectedHall]);
+  const isOverCapacity = Number(formData.expectedAttendees) > effectiveCapacityLimit;
   const availableLayouts = React.useMemo(
     () => (selectedHall ? getAvailableRoomLayoutsForHall(selectedHall) : []),
     [selectedHall]
@@ -221,8 +231,8 @@ export function StandaloneBookingForm({
     if (!formData.eventName.trim()) errors.eventName = 'Event title is required';
     if (Number(formData.expectedAttendees) <= 0) {
       errors.expectedAttendees = 'Must be at least 1 guest';
-    } else if (Number(formData.expectedAttendees) > selectedHall.capacity) {
-      errors.expectedAttendees = `Exceeds maximum capacity of ${selectedHall.capacity}`;
+    } else if (Number(formData.expectedAttendees) > effectiveCapacityLimit) {
+      errors.expectedAttendees = `Exceeds maximum occupancy limit of ${effectiveCapacityLimit} guests`;
     }
     if (bookingMode === 'SINGLE') {
       if (!formData.bookingDate) {
@@ -719,17 +729,43 @@ export function StandaloneBookingForm({
             ]}
           />
           <Input
-            label={`Expected Attendance${selectedHall ? ` (Max ${selectedHall.capacity})` : ''}`}
+            label={`Expected Attendance (Occupancy Limit: ${effectiveCapacityLimit})`}
             name="expectedAttendees"
             type="number"
             min={1}
-            max={selectedHall?.capacity || 2000}
             required
             value={formData.expectedAttendees}
             onChange={handleChange}
-            error={formErrors.expectedAttendees}
+            error={
+              isOverCapacity
+                ? `Exceeds maximum occupancy limit of ${effectiveCapacityLimit} guests`
+                : formErrors.expectedAttendees
+            }
           />
         </div>
+
+        {isOverCapacity && (
+          <Alert variant="error" title="Occupancy Limit Exceeded" className="text-xs">
+            Your expected attendance ({formData.expectedAttendees}) exceeds the maximum safe occupancy limit of{' '}
+            <strong>{effectiveCapacityLimit} guests</strong>. Please reduce expected attendance or select a larger hall before submitting.
+          </Alert>
+        )}
+
+        {selectedHall && (
+          <div className="p-3.5 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-2">
+            <div className="flex items-center gap-1.5 font-bold text-[#1C1917]">
+              <ShieldAlert className="w-4 h-4 text-[#C85A32]" />
+              <span>Capacity &amp; Safety Guidance — {selectedHall.name} (Max {selectedHall.capacity} Guests)</span>
+            </div>
+            <ul className="list-disc pl-5 space-y-1 text-[11px] text-[#47433E]">
+              <li>Keep all emergency exits, fire extinguishers, and main aisles unobstructed at all times.</li>
+              <li>Do not exceed the posted occupancy limit of {selectedHall.capacity} occupants at any point during the event.</li>
+              {selectedHall.rulesAndPolicies.slice(0, 3).map((rule, idx) => (
+                <li key={idx}>{rule}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Step 2B: Room Layout & Equipment Requests */}
@@ -991,7 +1027,14 @@ export function StandaloneBookingForm({
         <Link href="/halls" className="text-xs text-[#615B52] hover:text-[#1A3B2B]">
           ← Browse All Halls
         </Link>
-        <Button type="submit" variant="primary" size="lg" isLoading={isSubmitting} className="w-full sm:w-auto gap-2 text-sm">
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          isLoading={isSubmitting}
+          disabled={isSubmitting || isOverCapacity}
+          className="w-full sm:w-auto gap-2 text-sm"
+        >
           <CheckCircle2 className="w-4 h-4" />
           <span>Submit Pending Request</span>
           <ArrowRight className="w-4 h-4" />

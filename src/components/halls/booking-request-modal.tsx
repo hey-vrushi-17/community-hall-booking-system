@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Clock, CheckCircle2, Copy, ExternalLink, UserCheck, LogIn } from 'lucide-react';
+import { Clock, CheckCircle2, Copy, ExternalLink, UserCheck, LogIn, ShieldAlert } from 'lucide-react';
 import { Hall, UploadedBookingDocument } from '@/types';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -72,6 +72,7 @@ function BookingRequestFormBody({
     formData.startTime,
     formData.endTime
   );
+  const isOverCapacity = Number(formData.expectedAttendees) > hall.capacity;
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -442,6 +443,26 @@ function BookingRequestFormBody({
         </label>
       </div>
 
+      <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-1.5">
+        <div className="flex items-center gap-1.5 font-bold text-[#1C1917]">
+          <ShieldAlert className="w-4 h-4 text-[#C85A32]" />
+          <span>Occupancy Limit: {hall.capacity} Guests &amp; Safety Instructions</span>
+        </div>
+        <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-[#47433E]">
+          <li>Emergency exits and aisles must remain clear throughout the event.</li>
+          {hall.rulesAndPolicies.slice(0, 2).map((rule, idx) => (
+            <li key={idx}>{rule}</li>
+          ))}
+        </ul>
+      </div>
+
+      {isOverCapacity && (
+        <Alert variant="error" title="Occupancy Limit Exceeded" className="text-xs">
+          Expected attendance ({formData.expectedAttendees}) exceeds {hall.name}&apos;s maximum occupancy of{' '}
+          <strong>{hall.capacity} guests</strong>. Please lower attendance before submitting.
+        </Alert>
+      )}
+
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5DFD5]">
         <Button
           type="button"
@@ -456,6 +477,7 @@ function BookingRequestFormBody({
           type="submit"
           variant="primary"
           isLoading={isSubmitting}
+          disabled={isSubmitting || isOverCapacity}
           className="text-xs"
         >
           Submit Booking Request
