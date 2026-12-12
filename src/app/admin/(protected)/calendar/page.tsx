@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import { getAllBookings, getAllMaintenance } from '@/lib/services/booking-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
+import { getAllDamageReports } from '@/lib/services/damage-report-store';
+import { listStaffTasks } from '@/lib/services/staff-task-store';
 import { AdminCalendarClient } from '@/components/admin/admin-calendar-client';
 
 export const metadata: Metadata = {
@@ -11,10 +13,12 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminCalendarPage() {
-  const [bookings, maintenance, halls] = await Promise.all([
+  const [bookings, maintenance, halls, damageReports, inspectionTasks] = await Promise.all([
     getAllBookings(),
     getAllMaintenance(),
     getAllHallsAdmin(true),
+    getAllDamageReports(),
+    listStaffTasks({ category: 'INSPECTION' }),
   ]);
 
   return (
@@ -24,11 +28,17 @@ export default async function AdminCalendarPage() {
           Master Facility Calendar
         </h1>
         <p className="text-xs sm:text-sm text-[#615B52] mt-1">
-          Review approved community reservations and scheduled maintenance windows across all facilities.
+          Review approved bookings, pending requests, maintenance closures, and scheduled inspections across all facilities.
         </p>
       </div>
 
-      <AdminCalendarClient bookings={bookings} maintenance={maintenance} halls={halls} />
+      <AdminCalendarClient
+        bookings={bookings}
+        maintenance={maintenance}
+        halls={halls}
+        damageReports={damageReports}
+        inspectionTasks={inspectionTasks}
+      />
     </div>
   );
 }

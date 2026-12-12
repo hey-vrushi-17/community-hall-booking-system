@@ -7,8 +7,10 @@ import {
   ChevronRight,
   Wrench,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
 } from 'lucide-react';
-import { Booking, MaintenanceWindow, Hall } from '@/types';
+import { Booking, DamageReport, Hall, MaintenanceWindow, StaffTask } from '@/types';
 import { Button } from '@/components/ui/button';
 import {
   formatTimeInAppTz,
@@ -21,6 +23,20 @@ interface AdminCalendarClientProps {
   bookings: Booking[];
   maintenance: MaintenanceWindow[];
   halls: Hall[];
+  damageReports?: DamageReport[];
+  inspectionTasks?: StaffTask[];
+}
+
+type CalendarStatusFilter = 'ALL' | 'APPROVED' | 'PENDING' | 'MAINTENANCE' | 'INSPECTIONS';
+
+interface CalendarInspectionItem {
+  id: string;
+  title: string;
+  hallId?: string | null;
+  hallName: string;
+  dateStr: string;
+  badge: string;
+  details: string;
 }
 
 function spansCalendarDay(startIso: string, endIso: string, dayStr: string): boolean {
@@ -33,6 +49,8 @@ export function AdminCalendarClient({
   bookings,
   maintenance,
   halls,
+  damageReports = [],
+  inspectionTasks = [],
 }: AdminCalendarClientProps) {
   const todayStr = getAppTodayDateString();
   const [todayYear, todayMonth] = todayStr.split('-').map(Number);
@@ -41,8 +59,18 @@ export function AdminCalendarClient({
     () => new Date(Date.UTC(todayYear, todayMonth - 1, 1))
   );
   const [selectedHallId, setSelectedHallId] = React.useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = React.useState<CalendarStatusFilter>('ALL');
   const [selectedDayString, setSelectedDayString] = React.useState<string>(todayStr);
   const tzLabel = getTimezoneLabel();
+
+  const handleDatePickerChange = (dateStr: string) => {
+    if (!dateStr) return;
+    setSelectedDayString(dateStr);
+    const [y, m] = dateStr.split('-').map(Number);
+    if (y && m) {
+      setCurrentDate(new Date(Date.UTC(y, m - 1, 1)));
+    }
+  };
 
   const prevMonth = () => {
     setCurrentDate(new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() - 1, 1)));
@@ -69,26 +97,68 @@ export function AdminCalendarClient({
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
   const confirmedBookings = React.useMemo(() => {
+    if (statusFilter !== 'ALL' && statusFilter !== 'APPROVED') return [];
     return bookings.filter(
       (b) => b.status === 'APPROVED' && (selectedHallId === 'ALL' || b.hallId === selectedHallId)
     );
-  }, [bookings, selectedHallId]);
+  }, [bookings, selectedHallId, statusFilter]);
+
+  const pendingBookings = React.useMemo(() => {
+    if (statusFilter !== 'ALL' && statusFilter !== 'PENDING') return [];
+    return bookings.filter(
+      (b) => b.status === 'PENDING' && (selectedHallId === 'ALL' || b.hallId === selectedHallId)
+    );
+  }, [bookings, selectedHallId, statusFilter]);
 
   const activeMaintenance = React.useMemo(() => {
+    if (statusFilter !== 'ALL' && statusFilter !== 'MAINTENANCE') return [];
     return maintenance.filter(
       (m) =>
         (m.status === 'SCHEDULED' || m.status === 'IN_PROGRESS') &&
         (selectedHallId === 'ALL' || m.hallId === selectedHallId)
     );
-  }, [maintenance, selectedHallId]);
+  }, [maintenance, selectedHallId, statusFilter]);
+
+  const inspectionsList = React.useMemo<CalendarInspectionItem[]>(() => {
+    if (statusFilter !== 'ALL' && statusFilter !== 'INSPECTIONS') return [];
+    const fromReports: CalendarInspectionItem[] = damageReports.map((r) => ({
+      id: `rep-${r.id}`,
+      title: `${r.bookingReference} (${r.inspectionStage === 'PRE_EVENT' ? 'Pre-Event' : 'Post-Event'} Inspection)`,
+      hallId: r.hallId,
+      hallName: r.hallName,
+      dateStr: getDatePartInAppTz(r.inspectionDate),
+      badge: r.status.replace(/_/g, ' '),
+      details: r.damageDescription || r.beforeConditionNotes || `Inspector: ${r.inspectorEmail}`,
+    }));
+    const fromTasks: CalendarInspectionItem[] = inspectionTasks.map((t) => ({
+      id: `tsk-${t.id}`,
+      title: t.title,
+      hallId: t.hallId,
+      hallName: t.hallName || 'Facility Inspection',
+      dateStr: t.dueDate,
+      badge: t.status,
+      details: `Owner: ${t.assignedTo}${t.notes ? ` — ${t.notes}` : ''}`,
+    }));
+    return [...fromReports, ...fromTasks].filter(
+      (item) => selectedHallId === 'ALL' || !item.hallId || item.hallId === selectedHallId
+    );
+  }, [damageReports, inspectionTasks, selectedHallId, statusFilter]);
 
   const dayBookings = React.useMemo(() => {
     return confirmedBookings.filter((b) => spansCalendarDay(b.startTime, b.endTime, selectedDayString));
   }, [confirmedBookings, selectedDayString]);
 
+  const dayPending = React.useMemo(() => {
+    return pendingBookings.filter((b) => spansCalendarDay(b.startTime, b.endTime, selectedDayString));
+  }, [pendingBookings, selectedDayString]);
+
   const dayMaintenance = React.useMemo(() => {
     return activeMaintenance.filter((m) => spansCalendarDay(m.startTime, m.endTime, selectedDayString));
   }, [activeMaintenance, selectedDayString]);
+
+  const dayInspections = React.useMemo(() => {
+    return inspectionsList.filter((ins) => ins.dateStr === selectedDayString);
+  }, [inspectionsList, selectedDayString]);
 
   return (
     <div className="space-y-6">
@@ -131,16 +201,45 @@ export function AdminCalendarClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-3 text-[11px] font-medium text-[#615B52]">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#615B52]">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-[#1A3B2B]" />
-              <span>Confirmed Event</span>
+              <span>Approved</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#D97706]" />
+              <span>Pending</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-[#C85A32]" />
               <span>Maintenance</span>
             </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]" />
+              <span>Inspections</span>
+            </div>
           </div>
+
+          <input
+            type="date"
+            aria-label="Filter calendar by date"
+            value={selectedDayString}
+            onChange={(e) => handleDatePickerChange(e.target.value)}
+            className="text-xs px-2.5 py-1.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917]"
+          />
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as CalendarStatusFilter)}
+            aria-label="Filter calendar by status"
+            className="text-xs px-3 py-1.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-[#1C1917] focus:ring-1 focus:ring-[#1A3B2B]"
+          >
+            <option value="ALL">All Types</option>
+            <option value="APPROVED">Approved Bookings</option>
+            <option value="PENDING">Pending Requests</option>
+            <option value="MAINTENANCE">Maintenance</option>
+            <option value="INSPECTIONS">Inspections</option>
+          </select>
 
           <select
             value={selectedHallId}
@@ -186,9 +285,14 @@ export function AdminCalendarClient({
               const dayEvents = confirmedBookings.filter((b) =>
                 spansCalendarDay(b.startTime, b.endTime, dayStr)
               );
+              const dayPend = pendingBookings.filter((b) =>
+                spansCalendarDay(b.startTime, b.endTime, dayStr)
+              );
               const dayMaint = activeMaintenance.filter((m) =>
                 spansCalendarDay(m.startTime, m.endTime, dayStr)
               );
+              const dayIns = inspectionsList.filter((ins) => ins.dateStr === dayStr);
+              const totalCount = dayEvents.length + dayPend.length + dayMaint.length + dayIns.length;
 
               return (
                 <button
@@ -214,21 +318,30 @@ export function AdminCalendarClient({
                     >
                       {dayNum}
                     </span>
-                    {(dayEvents.length > 0 || dayMaint.length > 0) && (
+                    {totalCount > 0 && (
                       <span className="text-[10px] text-[#8A8275]">
-                        {dayEvents.length + dayMaint.length}
+                        {totalCount}
                       </span>
                     )}
                   </div>
 
                   <div className="space-y-1 mt-1 w-full">
-                    {dayEvents.slice(0, 2).map((ev) => (
+                    {dayEvents.slice(0, 1).map((ev) => (
                       <div
                         key={ev.id}
                         className="truncate text-[10px] bg-[#EBF3EE] text-[#1A3B2B] px-1 py-0.5 rounded font-medium border border-[#CDE3D5]"
                         title={`${ev.eventName} (${ev.hallName})`}
                       >
                         {ev.eventName}
+                      </div>
+                    ))}
+                    {dayPend.slice(0, 1).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="truncate text-[10px] bg-[#FEF3C7] text-[#92400E] px-1 py-0.5 rounded font-medium border border-[#FDE68A]"
+                        title={`Pending: ${ev.eventName}`}
+                      >
+                        Pending: {ev.eventName}
                       </div>
                     ))}
                     {dayMaint.slice(0, 1).map((m) => (
@@ -240,9 +353,18 @@ export function AdminCalendarClient({
                         Maint: {m.title}
                       </div>
                     ))}
-                    {dayEvents.length + dayMaint.length > 3 && (
+                    {dayIns.slice(0, 1).map((ins) => (
+                      <div
+                        key={ins.id}
+                        className="truncate text-[10px] bg-[#EFF6FF] text-[#1D4ED8] px-1 py-0.5 rounded font-medium border border-[#BFDBFE]"
+                        title={`Inspection: ${ins.title}`}
+                      >
+                        Insp: {ins.title}
+                      </div>
+                    ))}
+                    {totalCount > 3 && (
                       <div className="text-[9px] text-[#8A8275] font-semibold pl-0.5">
-                        +{dayEvents.length + dayMaint.length - 3} more
+                        +{totalCount - 3} more
                       </div>
                     )}
                   </div>
@@ -271,12 +393,15 @@ export function AdminCalendarClient({
             </p>
           </div>
 
-          {dayBookings.length === 0 && dayMaintenance.length === 0 ? (
+          {dayBookings.length === 0 &&
+          dayPending.length === 0 &&
+          dayMaintenance.length === 0 &&
+          dayInspections.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#615B52] space-y-2">
               <CheckCircle2 className="w-8 h-8 text-[#1A3B2B] mx-auto" />
-              <p className="font-semibold text-[#1C1917]">No Confirmed Events or Closures</p>
+              <p className="font-semibold text-[#1C1917]">No Matching Schedule Items</p>
               <p className="text-[#8A8275] max-w-xs mx-auto">
-                Operating hours on this date have no approved reservations or maintenance blocks.
+                No approved events, pending requests, maintenance closures, or inspections match the selected filters on this date.
               </p>
             </div>
           ) : (
@@ -312,6 +437,38 @@ export function AdminCalendarClient({
                 </div>
               ))}
 
+              {dayPending.map((b) => (
+                <div
+                  key={b.id}
+                  className="p-3 rounded-md bg-[#FEF3C7]/60 border border-[#FDE68A] text-xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-bold text-[#92400E] flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      {b.referenceNumber}
+                    </span>
+                    <span className="bg-[#D97706] text-white text-[10px] font-bold px-1.5 py-0.2 rounded">
+                      PENDING
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-[#1C1917]">{b.eventName}</h4>
+                  <div className="text-[11px] text-[#615B52] space-y-0.5">
+                    <div>
+                      <strong>Venue:</strong> {b.hallName}
+                    </div>
+                    <div>
+                      <strong>Time:</strong>{' '}
+                      <span className="font-mono">
+                        {formatTimeInAppTz(b.startTime)} – {formatTimeInAppTz(b.endTime)}
+                      </span>
+                    </div>
+                    <div>
+                      <strong>Requester:</strong> {b.requesterName} ({b.expectedAttendees} guests)
+                    </div>
+                  </div>
+                </div>
+              ))}
+
               {dayMaintenance.map((m) => (
                 <div
                   key={m.id}
@@ -339,6 +496,32 @@ export function AdminCalendarClient({
                     </div>
                     <div>
                       <strong>Scope:</strong> {m.reason}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {dayInspections.map((ins) => (
+                <div
+                  key={ins.id}
+                  className="p-3 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-[#1D4ED8] flex items-center gap-1">
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      INSPECTION
+                    </span>
+                    <span className="bg-[#2563EB] text-white text-[10px] font-bold px-1.5 py-0.2 rounded">
+                      {ins.badge}
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-[#1C1917]">{ins.title}</h4>
+                  <div className="text-[11px] text-[#615B52] space-y-0.5">
+                    <div>
+                      <strong>Venue:</strong> {ins.hallName}
+                    </div>
+                    <div>
+                      <strong>Details:</strong> {ins.details}
                     </div>
                   </div>
                 </div>
