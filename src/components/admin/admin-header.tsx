@@ -23,6 +23,7 @@ import {
   FileText,
   ListChecks,
   LifeBuoy,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -120,6 +121,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/backups',
       label: 'Backups & Exports',
       icon: DatabaseBackup,
+    },
+    {
+      href: '/admin/settings',
+      label: 'Settings',
+      icon: Settings,
     },
   ];
 

@@ -206,7 +206,8 @@ export interface AuditEvent {
     | 'Backup'
     | 'DocumentTemplate'
     | 'StaffTask'
-    | 'SupportTicket';
+    | 'SupportTicket'
+    | 'Settings';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -413,6 +414,8 @@ export interface EventFeedback {
 
 
 
+
+
 export interface MultiBookingItem {
   bookingId: string;
   referenceNumber: string;
@@ -553,5 +556,25 @@ export interface SupportTicket {
   respondedBy?: string | null;
   respondedAt?: string | null;
   createdAt: string;
+  updatedAt: string;
+}
+
+
+
+export interface SystemSettings {
+  defaultOpeningHour: string;
+  defaultClosingHour: string;
+  maxAdvanceBookingDays: number;
+  cancellationWindowHours: number;
+  changeRequestDeadlineHours: number;
+  depositPercentage: number;
+  minimumDepositInr: number;
+  waitlistClaimWindowHours: number;
+  sendConfirmationEmails: boolean;
+  sendApprovalEmails: boolean;
+  sendMaintenanceImpactEmails: boolean;
+  sendFeedbackInvitations: boolean;
+  generalPolicyNotes: string;
+  updatedBy?: string;
   updatedAt: string;
 }
