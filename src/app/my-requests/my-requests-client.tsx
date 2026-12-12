@@ -49,6 +49,10 @@ export function MyRequestsClient() {
   const [payingKey, setPayingKey] = React.useState<string | null>(null);
   const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
   const [damageReports, setDamageReports] = React.useState<DamageReport[]>([]);
+  const [disputeTarget, setDisputeTarget] = React.useState<DamageReport | null>(null);
+  const [disputeReason, setDisputeReason] = React.useState('');
+  const [disputeSubmitting, setDisputeSubmitting] = React.useState(false);
+  const [disputeError, setDisputeError] = React.useState<string | null>(null);
   const [removingFavId, setRemovingFavId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(Boolean(supabase));
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -232,6 +236,38 @@ export function MyRequestsClient() {
         });
     }
   }, []);
+
+  const handleSubmitDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disputeTarget || disputeSubmitting) return;
+    setDisputeSubmitting(true);
+    setDisputeError(null);
+    try {
+      const res = await fetch(
+        `/api/damage-reports/${encodeURIComponent(disputeTarget.id)}/dispute`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ disputeReason }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setDisputeError(data.error || 'Unable to submit dispute.');
+        return;
+      }
+      if (data.report) {
+        setDamageReports((prev) => prev.map((r) => (r.id === data.report.id ? data.report : r)));
+      }
+      setActionBanner(data.message || 'Dispute submitted.');
+      setDisputeTarget(null);
+      setDisputeReason('');
+    } catch {
+      setDisputeError('Network error while submitting dispute.');
+    } finally {
+      setDisputeSubmitting(false);
+    }
+  };
 
   const handleStartPayment = async (bookingId: string, payType: 'FULL' | 'DEPOSIT') => {
     setPayingKey(`${bookingId}-${payType}`);
@@ -614,11 +650,45 @@ export function MyRequestsClient() {
                         : 'Penalty Assessed'}
                     </span>
                   </div>
-                  <p className="text-[#4D4841]">{r.damageDescription}</p>
+                  {r.beforeConditionNotes && (
+                    <p className="text-[11px] text-[#615B52]">
+                      <strong>Before Event:</strong> {r.beforeConditionNotes}
+                    </p>
+                  )}
+                  <p className="text-[#4D4841]">
+                    <strong>Post-Event / Findings:</strong> {r.damageDescription}
+                  </p>
                   <div className="flex flex-wrap gap-4 text-[11px] text-[#615B52]">
                     <span>Inspection: {formatDateInAppTz(r.inspectionDate)}</span>
-                    <span>Repair Cost: ₹{r.repairCost.toLocaleString('en-IN')}</span>
+                    <span>Repair Estimate: ₹{r.repairCost.toLocaleString('en-IN')}</span>
+                    {r.disputeDeadline && (
+                      <span>Dispute Deadline: {formatDateInAppTz(r.disputeDeadline)}</span>
+                    )}
                   </div>
+                  {r.disputeStatus === 'OPEN' && r.disputeReason && (
+                    <p className="text-[11px] text-[#9A3412] bg-[#FAEEE8] p-2 rounded border border-[#F1CEBF]">
+                      <strong>Dispute Submitted:</strong> {r.disputeReason}
+                    </p>
+                  )}
+                  {(r.status !== 'NO_DAMAGE' || r.repairCost > 0) &&
+                    r.disputeStatus !== 'OPEN' &&
+                    (!r.disputeDeadline || Date.now() <= new Date(r.disputeDeadline).getTime()) && (
+                      <div className="pt-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setDisputeTarget(r);
+                            setDisputeReason('');
+                            setDisputeError(null);
+                          }}
+                          className="text-[11px] text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                        >
+                          Dispute Charge / Assessment
+                        </Button>
+                      </div>
+                    )}
                   {r.evidence.length > 0 && (
                     <div className="flex flex-wrap gap-2 pt-1">
                       {r.evidence.map((ev) => (
@@ -940,6 +1010,62 @@ export function MyRequestsClient() {
                   className="text-xs"
                 >
                   {modSubmitting ? 'Submitting...' : 'Notify Staff & Submit'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Modal>
+
+        {/* Dispute Damage Assessment Modal */}
+        <Modal
+          isOpen={Boolean(disputeTarget)}
+          onClose={() => setDisputeTarget(null)}
+          title="Dispute Inspection Charge"
+          description={
+            disputeTarget
+              ? `${disputeTarget.bookingReference} • ${disputeTarget.hallName}`
+              : undefined
+          }
+          maxWidth="md"
+        >
+          {disputeTarget && (
+            <form onSubmit={handleSubmitDispute} className="space-y-4 text-xs">
+              {disputeError && <Alert variant="error">{disputeError}</Alert>}
+              <p className="text-[#615B52]">
+                Submitting a dispute places this assessment <strong>Under Review</strong> for staff
+                re-evaluation.
+              </p>
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  Dispute Reason &amp; Explanation *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={disputeReason}
+                  onChange={(e) => setDisputeReason(e.target.value)}
+                  placeholder="Explain why you are disputing the damage description or repair estimate..."
+                  className="w-full p-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5DFD5]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDisputeTarget(null)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  size="sm"
+                  disabled={disputeSubmitting}
+                  className="text-xs"
+                >
+                  {disputeSubmitting ? 'Submitting...' : 'Submit Dispute'}
                 </Button>
               </div>
             </form>

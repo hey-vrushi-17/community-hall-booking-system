@@ -37,6 +37,7 @@ export default async function AdminInspectionsPage() {
 
       <DamageReportsClient
         initialReports={reports}
+        approvedBookings={approvedBookings}
         endedBookings={endedBookings}
         initialAuditHistory={auditHistory}
       />

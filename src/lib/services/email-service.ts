@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { Booking, BookingPaymentRecord, Hall } from '@/types';
+import { Booking, BookingPaymentRecord, DamageReport, Hall } from '@/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import {
   buildBookingReceiptData,
@@ -232,6 +232,7 @@ export async function sendBookingNotificationEmail(
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
 
+
 /**
  * Sends a booking receipt email with itemized charges, payment status/method,
  * secure printable receipt link, and PDF attachment.
@@ -423,6 +424,7 @@ export async function sendBookingReceiptEmail(
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
 
+
 /**
  * Notifies facility staff when a visitor submits a change or cancellation request
  * from the public tracking page.
@@ -531,6 +533,108 @@ export async function sendStaffModificationAlertEmail(params: {
         auth: { user: smtpUser, pass: smtpPass },
       });
       await transporter.sendMail({ from: fromAddress, to: staffEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
+
+/**
+ * Notifies the booking user when staff report hall damage or assess a penalty,
+ * including the repair estimate, dispute deadline, and link to /my-requests.
+ */
+export async function sendDamageReportNotificationEmail(params: {
+  booking: Booking;
+  report: DamageReport;
+}): Promise<EmailDispatchResult> {
+  const { booking, report } = params;
+  if (!booking.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const siteBase =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const accountUrl = `${siteBase}/my-requests`;
+  const deadlineLabel = report.disputeDeadline
+    ? formatDateInAppTz(report.disputeDeadline)
+    : '7 days from notice';
+
+  const subject = `Hall Inspection Notice (${report.status.replace('_', ' ')}) — ${booking.referenceNumber}`;
+  const text = [
+    `Hello ${booking.requesterName},`,
+    '',
+    `An inspection report has been recorded for your booking ${booking.referenceNumber} at ${report.hallName}.`,
+    `Status: ${report.status}`,
+    `Inspection Notes: ${report.damageDescription}`,
+    `Repair Estimate: Rs. ${report.repairCost.toLocaleString('en-IN')}`,
+    ...(report.penaltyAmount ? [`Assessed Penalty: Rs. ${report.penaltyAmount.toLocaleString('en-IN')}`] : []),
+    `Dispute Deadline: ${deadlineLabel}`,
+    '',
+    `View details or submit a dispute in your account: ${accountUrl}`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #B42318;">Hall Inspection &amp; Damage Report Notice</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(booking.requesterName)},<br/><br/>
+        Staff have recorded a post-event inspection report for booking <strong>${escapeHtml(booking.referenceNumber)}</strong> at <strong>${escapeHtml(report.hallName)}</strong>.
+      </p>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 14px; font-size: 13px; margin: 14px 0;">
+        <p style="margin: 0 0 6px;"><strong>Status:</strong> ${escapeHtml(report.status)}</p>
+        <p style="margin: 0 0 6px;"><strong>Findings:</strong> ${escapeHtml(report.damageDescription)}</p>
+        <p style="margin: 0 0 6px;"><strong>Repair Estimate:</strong> ₹${report.repairCost.toLocaleString('en-IN')}</p>
+        ${report.penaltyAmount ? `<p style="margin: 0 0 6px;"><strong>Penalty Amount:</strong> ₹${report.penaltyAmount.toLocaleString('en-IN')}</p>` : ''}
+        <p style="margin: 0;"><strong>Dispute Deadline:</strong> ${escapeHtml(deadlineLabel)}</p>
+      </div>
+      <a href="${escapeHtml(accountUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        View Report or Submit Dispute
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [booking.requesterEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: booking.requesterEmail, subject, text, html });
       return { sent: true, provider: 'smtp' };
     } catch {
       return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };

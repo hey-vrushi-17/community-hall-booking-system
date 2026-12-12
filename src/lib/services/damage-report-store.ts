@@ -2,8 +2,10 @@ import {
   AuditEvent,
   DamageReport,
   DamageReportStatus,
+  InspectionStage,
   UploadedBookingDocument,
 } from '@/types';
+import { INSPECTION_POLICY } from '@/lib/config/site-config';
 import { createAdminClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { bookingStore, getBookingById } from '@/lib/services/booking-store';
@@ -135,10 +137,14 @@ export async function getDamageReportAuditHistory(reportId?: string): Promise<Au
 
 export async function createDamageReport(params: {
   bookingId: string;
+  inspectionStage?: InspectionStage;
   inspectionDate: string;
   status: DamageReportStatus;
+  beforeConditionNotes?: string;
+  beforeEvidence?: UploadedBookingDocument[];
   damageDescription: string;
   repairCost: number;
+  penaltyAmount?: number;
   evidence: UploadedBookingDocument[];
   inspectorId?: string | null;
   inspectorEmail: string;
@@ -156,26 +162,40 @@ export async function createDamageReport(params: {
     };
   }
 
-  if (new Date(booking.endTime).getTime() > Date.now()) {
+  const stage: InspectionStage = params.inspectionStage || 'POST_EVENT';
+  if (stage === 'POST_EVENT' && new Date(booking.endTime).getTime() > Date.now()) {
     return {
       success: false,
-      error: 'An inspection report can only be created after the booking has ended.',
+      error: 'A post-event damage report can only be created after the booking has ended. Use Pre-Event stage before the event ends.',
       statusCode: 422,
     };
   }
 
   const nowIso = new Date().toISOString();
   const id = `dmg-${Date.now().toString(36)}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const hasDamage = params.status !== 'NO_DAMAGE' || Number(params.repairCost) > 0;
+  const disputeDeadline = hasDamage
+    ? new Date(Date.now() + INSPECTION_POLICY.disputeDeadlineDays * 24 * 60 * 60 * 1000).toISOString()
+    : null;
+
   const report: DamageReport = {
     id,
     bookingId: booking.id,
     bookingReference: booking.referenceNumber,
     hallId: booking.hallId,
     hallName: booking.hallName || 'Community Hall',
+    inspectionStage: stage,
     inspectionDate: params.inspectionDate,
     status: params.status,
+    beforeConditionNotes: params.beforeConditionNotes?.trim() || null,
+    beforeEvidence: params.beforeEvidence || [],
     damageDescription: params.damageDescription.trim(),
     repairCost: Math.max(0, Number(params.repairCost) || 0),
+    penaltyAmount: Math.max(0, Number(params.penaltyAmount ?? params.repairCost) || 0),
+    disputeDeadline,
+    disputeStatus: 'NONE',
+    disputeReason: null,
+    disputedAt: null,
     evidence: params.evidence || [],
     inspectorId: toNullableUuid(params.inspectorId),
     inspectorEmail: params.inspectorEmail,
@@ -257,9 +277,13 @@ export async function createDamageReport(params: {
 
 export async function updateDamageReport(params: {
   id: string;
+  inspectionStage?: InspectionStage;
   status: DamageReportStatus;
+  beforeConditionNotes?: string;
+  beforeEvidence?: UploadedBookingDocument[];
   damageDescription: string;
   repairCost: number;
+  penaltyAmount?: number;
   inspectionDate?: string;
   evidence?: UploadedBookingDocument[];
   actorId?: string | null;
@@ -271,11 +295,29 @@ export async function updateDamageReport(params: {
   }
 
   const nowIso = new Date().toISOString();
+  const hasDamage = params.status !== 'NO_DAMAGE' || Number(params.repairCost) > 0;
+  const disputeDeadline =
+    existing.disputeDeadline ||
+    (hasDamage
+      ? new Date(Date.now() + INSPECTION_POLICY.disputeDeadlineDays * 24 * 60 * 60 * 1000).toISOString()
+      : null);
+
   const updated: DamageReport = {
     ...existing,
+    inspectionStage: params.inspectionStage || existing.inspectionStage || 'POST_EVENT',
     status: params.status,
+    beforeConditionNotes:
+      params.beforeConditionNotes !== undefined
+        ? params.beforeConditionNotes.trim() || null
+        : existing.beforeConditionNotes,
+    beforeEvidence: params.beforeEvidence ?? existing.beforeEvidence ?? [],
     damageDescription: params.damageDescription.trim(),
     repairCost: Math.max(0, Number(params.repairCost) || 0),
+    penaltyAmount:
+      params.penaltyAmount !== undefined
+        ? Math.max(0, Number(params.penaltyAmount) || 0)
+        : existing.penaltyAmount ?? Math.max(0, Number(params.repairCost) || 0),
+    disputeDeadline,
     inspectionDate: params.inspectionDate || existing.inspectionDate,
     evidence: params.evidence ?? existing.evidence,
     updatedAt: nowIso,
@@ -339,6 +381,69 @@ export async function updateDamageReport(params: {
       newStatus: updated.status,
       previousRepairCost: existing.repairCost,
       newRepairCost: updated.repairCost,
+      updatedReport: updated,
+    },
+  });
+
+  return { success: true, report: updated };
+}
+
+export async function disputeDamageReport(params: {
+  reportId: string;
+  disputeReason: string;
+  userId: string;
+  userEmail: string;
+}): Promise<{ success: boolean; report?: DamageReport; error?: string; statusCode?: number }> {
+  const existing = await getDamageReportById(params.reportId);
+  if (!existing) {
+    return { success: false, error: 'Inspection report not found.', statusCode: 404 };
+  }
+
+  const booking = await getBookingById(existing.bookingId);
+  if (!booking) {
+    return { success: false, error: 'Associated booking not found.', statusCode: 404 };
+  }
+
+  const isOwner =
+    (booking.userId && booking.userId === params.userId) ||
+    booking.requesterEmail.toLowerCase() === params.userEmail.toLowerCase();
+  if (!isOwner) {
+    return {
+      success: false,
+      error: 'Forbidden: Only the booking owner can dispute this assessment.',
+      statusCode: 403,
+    };
+  }
+
+  if (existing.disputeDeadline && Date.now() > new Date(existing.disputeDeadline).getTime()) {
+    return {
+      success: false,
+      error: 'The dispute deadline for this inspection report has passed.',
+      statusCode: 422,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated: DamageReport = {
+    ...existing,
+    status: 'UNDER_REVIEW',
+    disputeStatus: 'OPEN',
+    disputeReason: params.disputeReason.trim(),
+    disputedAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await bookingStore.recordAuditEvent({
+    actorId: toNullableUuid(params.userId),
+    actorEmail: params.userEmail,
+    action: 'UPDATE_DAMAGE_REPORT',
+    entityType: 'DamageReport',
+    entityId: updated.id,
+    summary: `Booking user disputed inspection report for ${updated.bookingReference}: "${updated.disputeReason}"`,
+    metadata: {
+      previousStatus: existing.status,
+      newStatus: updated.status,
+      disputeReason: updated.disputeReason,
       updatedReport: updated,
     },
   });

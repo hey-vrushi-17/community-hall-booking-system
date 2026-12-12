@@ -52,6 +52,8 @@ export interface UploadedBookingDocument {
 }
 
 export type DamageReportStatus = 'NO_DAMAGE' | 'UNDER_REVIEW' | 'PENALTY_ASSESSED';
+export type InspectionStage = 'PRE_EVENT' | 'POST_EVENT';
+export type DisputeStatus = 'NONE' | 'OPEN' | 'RESOLVED';
 
 export type BookingPaymentStatus =
   | 'UNPAID'
@@ -88,10 +90,18 @@ export interface DamageReport {
   bookingReference: string;
   hallId: string;
   hallName: string;
+  inspectionStage?: InspectionStage;
   inspectionDate: string;
   status: DamageReportStatus;
+  beforeConditionNotes?: string | null;
+  beforeEvidence?: UploadedBookingDocument[];
   damageDescription: string;
   repairCost: number;
+  penaltyAmount?: number;
+  disputeDeadline?: string | null;
+  disputeStatus?: DisputeStatus;
+  disputeReason?: string | null;
+  disputedAt?: string | null;
   evidence: UploadedBookingDocument[];
   inspectorId?: string | null;
   inspectorEmail: string;

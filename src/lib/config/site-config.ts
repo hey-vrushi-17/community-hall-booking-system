@@ -39,3 +39,10 @@ export const SITE_CONFIG = {
   siteUrl:
     process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'http://localhost:3000',
 };
+
+export const INSPECTION_POLICY = {
+  disputeDeadlineDays: Number(process.env.NEXT_PUBLIC_DISPUTE_DEADLINE_DAYS || '7'),
+  penaltyPaymentDeadlineDays: Number(process.env.NEXT_PUBLIC_PENALTY_PAYMENT_DAYS || '14'),
+  minorDamagePenalty: Number(process.env.NEXT_PUBLIC_MINOR_DAMAGE_PENALTY || '1500'),
+  majorDamagePenalty: Number(process.env.NEXT_PUBLIC_MAJOR_DAMAGE_PENALTY || '5000'),
+};

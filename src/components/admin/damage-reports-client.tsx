@@ -16,8 +16,10 @@ import {
   Booking,
   DamageReport,
   DamageReportStatus,
+  InspectionStage,
   UploadedBookingDocument,
 } from '@/types';
+import { INSPECTION_POLICY } from '@/lib/config/site-config';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import {
@@ -28,6 +30,7 @@ import {
 
 interface DamageReportsClientProps {
   initialReports: DamageReport[];
+  approvedBookings?: Booking[];
   endedBookings: Booking[];
   initialAuditHistory: AuditEvent[];
 }
@@ -49,6 +52,7 @@ const STATUS_LABELS: Record<DamageReportStatus, { label: string; classes: string
 
 export function DamageReportsClient({
   initialReports,
+  approvedBookings = [],
   endedBookings,
   initialAuditHistory,
 }: DamageReportsClientProps) {
@@ -56,9 +60,15 @@ export function DamageReportsClient({
   const [auditHistory, setAuditHistory] = React.useState<AuditEvent[]>(initialAuditHistory);
 
   const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [bookingId, setBookingId] = React.useState(endedBookings[0]?.id || '');
+  const [inspectionStage, setInspectionStage] = React.useState<InspectionStage>('POST_EVENT');
+  const selectableBookings =
+    inspectionStage === 'PRE_EVENT' && approvedBookings.length > 0
+      ? approvedBookings
+      : endedBookings;
+  const [bookingId, setBookingId] = React.useState(endedBookings[0]?.id || approvedBookings[0]?.id || '');
   const [inspectionDate, setInspectionDate] = React.useState(getAppTodayDateString());
   const [status, setStatus] = React.useState<DamageReportStatus>('NO_DAMAGE');
+  const [beforeConditionNotes, setBeforeConditionNotes] = React.useState('');
   const [damageDescription, setDamageDescription] = React.useState('');
   const [repairCost, setRepairCost] = React.useState('0');
   const [evidence, setEvidence] = React.useState<UploadedBookingDocument[]>([]);
@@ -80,9 +90,11 @@ export function DamageReportsClient({
 
   const resetForm = () => {
     setEditingId(null);
-    setBookingId(endedBookings[0]?.id || '');
+    setInspectionStage('POST_EVENT');
+    setBookingId(endedBookings[0]?.id || approvedBookings[0]?.id || '');
     setInspectionDate(getAppTodayDateString());
     setStatus('NO_DAMAGE');
+    setBeforeConditionNotes('');
     setDamageDescription('');
     setRepairCost('0');
     setEvidence([]);
@@ -91,9 +103,11 @@ export function DamageReportsClient({
 
   const startEdit = (r: DamageReport) => {
     setEditingId(r.id);
+    setInspectionStage(r.inspectionStage || 'POST_EVENT');
     setBookingId(r.bookingId);
     setInspectionDate(r.inspectionDate.slice(0, 10));
     setStatus(r.status);
+    setBeforeConditionNotes(r.beforeConditionNotes || '');
     setDamageDescription(r.damageDescription);
     setRepairCost(String(r.repairCost));
     setEvidence(r.evidence || []);
@@ -147,10 +161,13 @@ export function DamageReportsClient({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             bookingId,
+            inspectionStage,
             inspectionDate: isoDate,
             status,
+            beforeConditionNotes,
             damageDescription,
             repairCost: Number(repairCost) || 0,
+            penaltyAmount: Number(repairCost) || 0,
             evidence,
           }),
         }
@@ -214,13 +231,34 @@ export function DamageReportsClient({
           </div>
 
           <p className="text-[11px] text-[#615B52] bg-[#FBF9F5] p-2.5 rounded border border-[#E5DFD5]">
-            Reports can only be created after an approved booking ends. No automatic charges or
-            penalties are applied—all assessments are manual.
+            Policy: Dispute window <strong>{INSPECTION_POLICY.disputeDeadlineDays} days</strong> •
+            Payment grace <strong>{INSPECTION_POLICY.penaltyPaymentDeadlineDays} days</strong> • No
+            automatic charges are made.
           </p>
 
           <div>
             <label className="block font-semibold text-[#1C1917] mb-1">
-              Ended Approved Booking *
+              Inspection Stage *
+            </label>
+            <select
+              disabled={Boolean(editingId)}
+              value={inspectionStage}
+              onChange={(e) => {
+                const nextStage = e.target.value as InspectionStage;
+                setInspectionStage(nextStage);
+                const list = nextStage === 'PRE_EVENT' ? approvedBookings : endedBookings;
+                if (list.length > 0) setBookingId(list[0].id);
+              }}
+              className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs disabled:opacity-60"
+            >
+              <option value="PRE_EVENT">Pre-Event Condition Check (Before Event)</option>
+              <option value="POST_EVENT">Post-Event Inspection &amp; Damage Report</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#1C1917] mb-1">
+              {inspectionStage === 'PRE_EVENT' ? 'Approved Booking *' : 'Ended Approved Booking *'}
             </label>
             <select
               required
@@ -229,16 +267,29 @@ export function DamageReportsClient({
               onChange={(e) => setBookingId(e.target.value)}
               className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs disabled:opacity-60"
             >
-              {endedBookings.length === 0 ? (
-                <option value="">No ended approved bookings found</option>
+              {selectableBookings.length === 0 ? (
+                <option value="">No eligible approved bookings found</option>
               ) : (
-                endedBookings.map((b) => (
+                selectableBookings.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.referenceNumber} — {b.hallName} ({formatDateInAppTz(b.endTime)})
                   </option>
                 ))
               )}
             </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#1C1917] mb-1">
+              Pre-Event Condition Notes (Before Event)
+            </label>
+            <textarea
+              rows={2}
+              value={beforeConditionNotes}
+              onChange={(e) => setBeforeConditionNotes(e.target.value)}
+              placeholder="Note baseline hall & equipment condition prior to handover..."
+              className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -272,9 +323,27 @@ export function DamageReportsClient({
           </div>
 
           <div>
-            <label className="block font-semibold text-[#1C1917] mb-1">
-              Estimated Repair Cost (₹)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-semibold text-[#1C1917]">
+                Estimated Repair Cost / Penalty (₹)
+              </label>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRepairCost(String(INSPECTION_POLICY.minorDamagePenalty))}
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-[#F3EFE8] text-[#1C1917] hover:bg-[#E5DFD5]"
+                >
+                  Minor (₹{INSPECTION_POLICY.minorDamagePenalty})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepairCost(String(INSPECTION_POLICY.majorDamagePenalty))}
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-[#F3EFE8] text-[#1C1917] hover:bg-[#E5DFD5]"
+                >
+                  Major (₹{INSPECTION_POLICY.majorDamagePenalty})
+                </button>
+              </div>
+            </div>
             <input
               type="number"
               min={0}

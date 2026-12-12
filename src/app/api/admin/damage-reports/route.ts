@@ -1,23 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAdminSession } from '@/lib/auth/admin-auth';
-import { getAllBookings } from '@/lib/services/booking-store';
+import { getAllBookings, getBookingById } from '@/lib/services/booking-store';
 import {
   createDamageReport,
   getAllDamageReports,
   getDamageReportAuditHistory,
 } from '@/lib/services/damage-report-store';
+import { sendDamageReportNotificationEmail } from '@/lib/services/email-service';
+import { INSPECTION_POLICY } from '@/lib/config/site-config';
 
 const createDamageReportSchema = z.object({
-  bookingId: z.string().min(1, 'Please select a completed booking'),
+  bookingId: z.string().min(1, 'Please select a booking'),
+  inspectionStage: z.enum(['PRE_EVENT', 'POST_EVENT']).optional().default('POST_EVENT'),
   inspectionDate: z.string().min(1, 'Inspection date is required'),
   status: z.enum(['NO_DAMAGE', 'UNDER_REVIEW', 'PENALTY_ASSESSED']),
+  beforeConditionNotes: z.string().trim().max(2000).optional(),
+  beforeEvidence: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).max(160),
+        path: z.string().startsWith('inspections/'),
+        size: z.number().positive().max(5 * 1024 * 1024),
+        mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+      })
+    )
+    .max(5)
+    .optional()
+    .default([]),
   damageDescription: z
     .string()
     .trim()
     .min(3, 'Please provide an inspection or damage description')
     .max(2000),
   repairCost: z.coerce.number().min(0, 'Repair cost cannot be negative').default(0),
+  penaltyAmount: z.coerce.number().min(0).optional(),
   evidence: z
     .array(
       z.object({
@@ -54,8 +72,10 @@ export async function GET() {
   return NextResponse.json(
     {
       reports,
+      approvedBookings: allBookings,
       endedBookings,
       auditHistory,
+      policy: INSPECTION_POLICY,
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );
@@ -93,6 +113,13 @@ export async function POST(request: NextRequest) {
       { error: result.error || 'Failed to create damage report.' },
       { status: result.statusCode || 400 }
     );
+  }
+
+  if (result.report.status !== 'NO_DAMAGE' || result.report.repairCost > 0) {
+    const booking = await getBookingById(result.report.bookingId);
+    if (booking) {
+      await sendDamageReportNotificationEmail({ booking, report: result.report });
+    }
   }
 
   return NextResponse.json(
