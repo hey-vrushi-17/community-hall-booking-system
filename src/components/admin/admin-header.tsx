@@ -15,6 +15,7 @@ import {
   Wrench,
   History,
   Scale,
+  ClipboardCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -62,6 +63,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/records',
       label: 'Booking Records',
       icon: FileSpreadsheet,
+    },
+    {
+      href: '/admin/inspections',
+      label: 'Inspections',
+      icon: ClipboardCheck,
     },
     {
       href: '/admin/audit',

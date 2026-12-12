@@ -1,0 +1,479 @@
+'use client';
+
+import * as React from 'react';
+import {
+  ClipboardCheck,
+  Upload,
+  FileText,
+  Trash2,
+  History,
+  AlertCircle,
+  CheckCircle2,
+  Edit3,
+} from 'lucide-react';
+import {
+  AuditEvent,
+  Booking,
+  DamageReport,
+  DamageReportStatus,
+  UploadedBookingDocument,
+} from '@/types';
+import { Button } from '@/components/ui/button';
+import { Alert } from '@/components/ui/alert';
+import {
+  formatDateInAppTz,
+  formatDateTimeInAppTz,
+  getAppTodayDateString,
+} from '@/lib/utils/timezone';
+
+interface DamageReportsClientProps {
+  initialReports: DamageReport[];
+  endedBookings: Booking[];
+  initialAuditHistory: AuditEvent[];
+}
+
+const STATUS_LABELS: Record<DamageReportStatus, { label: string; classes: string }> = {
+  NO_DAMAGE: {
+    label: 'No Damage',
+    classes: 'bg-[#EBF3EE] text-[#1A3B2B] border-[#CDE3D5]',
+  },
+  UNDER_REVIEW: {
+    label: 'Under Review',
+    classes: 'bg-[#FAEEE8] text-[#9A3412] border-[#F1CEBF]',
+  },
+  PENALTY_ASSESSED: {
+    label: 'Penalty Assessed',
+    classes: 'bg-[#FEF3F2] text-[#B42318] border-[#FECDCA]',
+  },
+};
+
+export function DamageReportsClient({
+  initialReports,
+  endedBookings,
+  initialAuditHistory,
+}: DamageReportsClientProps) {
+  const [reports, setReports] = React.useState<DamageReport[]>(initialReports);
+  const [auditHistory, setAuditHistory] = React.useState<AuditEvent[]>(initialAuditHistory);
+
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [bookingId, setBookingId] = React.useState(endedBookings[0]?.id || '');
+  const [inspectionDate, setInspectionDate] = React.useState(getAppTodayDateString());
+  const [status, setStatus] = React.useState<DamageReportStatus>('NO_DAMAGE');
+  const [damageDescription, setDamageDescription] = React.useState('');
+  const [repairCost, setRepairCost] = React.useState('0');
+  const [evidence, setEvidence] = React.useState<UploadedBookingDocument[]>([]);
+
+  const [isUploading, setIsUploading] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [success, setSuccess] = React.useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const reloadAll = async () => {
+    const res = await fetch('/api/admin/damage-reports', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      setReports(data.reports || []);
+      setAuditHistory(data.auditHistory || []);
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setBookingId(endedBookings[0]?.id || '');
+    setInspectionDate(getAppTodayDateString());
+    setStatus('NO_DAMAGE');
+    setDamageDescription('');
+    setRepairCost('0');
+    setEvidence([]);
+    setError(null);
+  };
+
+  const startEdit = (r: DamageReport) => {
+    setEditingId(r.id);
+    setBookingId(r.bookingId);
+    setInspectionDate(r.inspectionDate.slice(0, 10));
+    setStatus(r.status);
+    setDamageDescription(r.damageDescription);
+    setRepairCost(String(r.repairCost));
+    setEvidence(r.evidence || []);
+    setError(null);
+    setSuccess(null);
+  };
+
+  const handleUploadEvidence = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setIsUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/admin/damage-reports/evidence', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.evidence) {
+        setError(data.error || 'Failed to upload evidence.');
+        return;
+      }
+      setEvidence((prev) => [...prev, data.evidence]);
+    } catch {
+      setError('Network error while uploading evidence.');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    setIsSubmitting(true);
+
+    try {
+      const isoDate = inspectionDate.includes('T')
+        ? inspectionDate
+        : `${inspectionDate}T12:00:00.000Z`;
+
+      const res = await fetch(
+        editingId
+          ? `/api/admin/damage-reports/${encodeURIComponent(editingId)}`
+          : '/api/admin/damage-reports',
+        {
+          method: editingId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookingId,
+            inspectionDate: isoDate,
+            status,
+            damageDescription,
+            repairCost: Number(repairCost) || 0,
+            evidence,
+          }),
+        }
+      );
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Unable to save inspection report.');
+        return;
+      }
+
+      setSuccess(data.message || 'Inspection report saved.');
+      resetForm();
+      await reloadAll();
+    } catch {
+      setError('Network error while saving inspection report.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      {success && (
+        <Alert variant="success" className="text-xs">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{success}</span>
+          </div>
+        </Alert>
+      )}
+      {error && (
+        <Alert variant="error" className="text-xs">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        </Alert>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Create / Update Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-5 civic-card p-5 bg-white border border-[#E5DFD5] space-y-4 text-xs"
+        >
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-3">
+            <h2 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+              <ClipboardCheck className="w-4 h-4 text-[#1A3B2B]" />
+              <span>{editingId ? 'Update Inspection Report' : 'New Hall Inspection Report'}</span>
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs text-[#615B52] hover:underline"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
+
+          <p className="text-[11px] text-[#615B52] bg-[#FBF9F5] p-2.5 rounded border border-[#E5DFD5]">
+            Reports can only be created after an approved booking ends. No automatic charges or
+            penalties are applied—all assessments are manual.
+          </p>
+
+          <div>
+            <label className="block font-semibold text-[#1C1917] mb-1">
+              Ended Approved Booking *
+            </label>
+            <select
+              required
+              disabled={Boolean(editingId)}
+              value={bookingId}
+              onChange={(e) => setBookingId(e.target.value)}
+              className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs disabled:opacity-60"
+            >
+              {endedBookings.length === 0 ? (
+                <option value="">No ended approved bookings found</option>
+              ) : (
+                endedBookings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.referenceNumber} — {b.hallName} ({formatDateInAppTz(b.endTime)})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[#1C1917] mb-1">
+                Inspection Date *
+              </label>
+              <input
+                type="date"
+                required
+                value={inspectionDate}
+                onChange={(e) => setInspectionDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#1C1917] mb-1">
+                Assessment Status *
+              </label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as DamageReportStatus)}
+                className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              >
+                <option value="NO_DAMAGE">No Damage</option>
+                <option value="UNDER_REVIEW">Under Review</option>
+                <option value="PENALTY_ASSESSED">Penalty Assessed</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#1C1917] mb-1">
+              Estimated Repair Cost (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="1"
+              value={repairCost}
+              onChange={(e) => setRepairCost(e.target.value)}
+              className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#1C1917] mb-1">
+              Inspection &amp; Damage Description *
+            </label>
+            <textarea
+              required
+              rows={3}
+              value={damageDescription}
+              onChange={(e) => setDamageDescription(e.target.value)}
+              placeholder="Document hall condition, any equipment or furniture damage, and inspection findings..."
+              className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-[#1C1917]">
+                Supporting Photos / Documents
+              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={handleUploadEvidence}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isUploading || evidence.length >= 5}
+                onClick={() => fileInputRef.current?.click()}
+                className="text-xs gap-1"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isUploading ? 'Uploading...' : 'Add Evidence'}</span>
+              </Button>
+            </div>
+
+            {evidence.length > 0 && (
+              <ul className="space-y-1">
+                {evidence.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex items-center justify-between gap-2 p-2 rounded bg-[#FBF9F5] border border-[#E5DFD5]"
+                  >
+                    <span className="truncate flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#1A3B2B] shrink-0" />
+                      {ev.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEvidence((prev) => prev.filter((x) => x.id !== ev.id))}
+                      aria-label={`Remove ${ev.name}`}
+                      className="text-[#8A8275] hover:text-[#B42318]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={isSubmitting || (!editingId && endedBookings.length === 0)}
+            className="w-full text-xs"
+          >
+            {isSubmitting
+              ? 'Saving Report...'
+              : editingId
+              ? 'Save Report Changes'
+              : 'Submit Inspection Report'}
+          </Button>
+        </form>
+
+        {/* Reports List & Audit History */}
+        <div className="lg:col-span-7 space-y-6">
+          <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+            <h2 className="text-sm font-bold text-[#1C1917]">
+              Recorded Damage &amp; Inspection Reports ({reports.length})
+            </h2>
+
+            {reports.length === 0 ? (
+              <p className="text-xs text-[#8A8275] py-6 text-center">
+                No hall inspection reports recorded yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {reports.map((r) => {
+                  const badge = STATUS_LABELS[r.status];
+                  return (
+                    <div
+                      key={r.id}
+                      className="p-4 rounded-lg border border-[#E5DFD5] bg-[#FBF9F5] space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold text-[#1C1917]">
+                            {r.bookingReference}
+                          </span>{' '}
+                          <span className="text-[#615B52]">• {r.hallName}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge.classes}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => startEdit(r)}
+                            className="h-7 px-2 text-[11px] gap-1"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      <p className="text-[#4D4841]">{r.damageDescription}</p>
+
+                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#615B52]">
+                        <span>
+                          <strong>Inspection Date:</strong> {formatDateInAppTz(r.inspectionDate)}
+                        </span>
+                        <span>
+                          <strong>Repair Cost:</strong> ₹{r.repairCost.toLocaleString('en-IN')}
+                        </span>
+                        <span>
+                          <strong>Inspector:</strong> {r.inspectorEmail}
+                        </span>
+                      </div>
+
+                      {r.evidence.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {r.evidence.map((ev) => (
+                            <a
+                              key={ev.id}
+                              href={`/api/admin/damage-reports/evidence?reportId=${encodeURIComponent(r.id)}&path=${encodeURIComponent(ev.path)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded bg-white border border-[#E5DFD5] text-[#1A3B2B] hover:border-[#1A3B2B]"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>{ev.name}</span>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#8A8275] flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-[#1A3B2B]" />
+              <span>Report Audit History ({auditHistory.length})</span>
+            </h3>
+            {auditHistory.length === 0 ? (
+              <p className="text-xs text-[#8A8275]">No report audit events yet.</p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {auditHistory.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#1C1917]">{ev.summary}</span>
+                      <span className="text-[11px] text-[#615B52] block">By {ev.actorEmail}</span>
+                    </div>
+                    <span className="text-[11px] text-[#8A8275] shrink-0">
+                      {formatDateTimeInAppTz(ev.timestamp)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

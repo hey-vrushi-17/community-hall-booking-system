@@ -17,7 +17,7 @@ import {
   MapPin,
   ArrowRight,
 } from 'lucide-react';
-import { Booking, Hall } from '@/types';
+import { Booking, DamageReport, Hall } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -45,6 +45,7 @@ export function MyRequestsClient() {
   const supabase = React.useMemo(() => createClient(), []);
   const [bookings, setBookings] = React.useState<Booking[]>([]);
   const [favoriteHalls, setFavoriteHalls] = React.useState<Hall[]>([]);
+  const [damageReports, setDamageReports] = React.useState<DamageReport[]>([]);
   const [removingFavId, setRemovingFavId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(Boolean(supabase));
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -94,20 +95,29 @@ export function MyRequestsClient() {
 
     setCurrentUser({ id: user.id, email: user.email || '' });
 
-    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes] = await Promise.all([
-      supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
-      supabase
-        .from('bookings')
-        .select('*, halls(name)')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false }),
-      fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
-    ]);
+    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes, dmgRes] =
+      await Promise.all([
+        supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('bookings')
+          .select('*, halls(name)')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
+        fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/damage-reports', { cache: 'no-store' }).catch(() => null),
+      ]);
 
     if (favRes && favRes.ok) {
       const favData = await favRes.json().catch(() => null);
       if (favData?.halls) {
         setFavoriteHalls(favData.halls);
+      }
+    }
+
+    if (dmgRes && dmgRes.ok) {
+      const dmgData = await dmgRes.json().catch(() => null);
+      if (dmgData?.reports) {
+        setDamageReports(dmgData.reports);
       }
     }
 
@@ -464,6 +474,55 @@ export function MyRequestsClient() {
             </div>
           )}
         </section>
+
+        {damageReports.length > 0 && (
+          <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-3">
+            <h2 className="text-base font-bold text-[#1C1917]">
+              Post-Event Hall Inspection Reports ({damageReports.length})
+            </h2>
+            <div className="space-y-2.5 text-xs">
+              {damageReports.map((r) => (
+                <div
+                  key={r.id}
+                  className="p-3.5 rounded-lg border border-[#E5DFD5] bg-[#FBF9F5] space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#1C1917]">
+                      {r.bookingReference} — {r.hallName}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-[#E5DFD5]">
+                      {r.status === 'NO_DAMAGE'
+                        ? 'No Damage'
+                        : r.status === 'UNDER_REVIEW'
+                        ? 'Under Review'
+                        : 'Penalty Assessed'}
+                    </span>
+                  </div>
+                  <p className="text-[#4D4841]">{r.damageDescription}</p>
+                  <div className="flex flex-wrap gap-4 text-[11px] text-[#615B52]">
+                    <span>Inspection: {formatDateInAppTz(r.inspectionDate)}</span>
+                    <span>Repair Cost: ₹{r.repairCost.toLocaleString('en-IN')}</span>
+                  </div>
+                  {r.evidence.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {r.evidence.map((ev) => (
+                        <a
+                          key={ev.id}
+                          href={`/api/admin/damage-reports/evidence?reportId=${encodeURIComponent(r.id)}&path=${encodeURIComponent(ev.path)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] text-[#1A3B2B] underline font-medium"
+                        >
+                          View {ev.name}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {bookings.length === 0 ? (
           <div className="civic-card p-12 bg-white border border-[#E5DFD5] text-center space-y-3">

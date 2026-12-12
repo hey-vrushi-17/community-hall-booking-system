@@ -51,6 +51,25 @@ export interface UploadedBookingDocument {
   mimeType: string;
 }
 
+export type DamageReportStatus = 'NO_DAMAGE' | 'UNDER_REVIEW' | 'PENALTY_ASSESSED';
+
+export interface DamageReport {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  hallId: string;
+  hallName: string;
+  inspectionDate: string;
+  status: DamageReportStatus;
+  damageDescription: string;
+  repairCost: number;
+  evidence: UploadedBookingDocument[];
+  inspectorId?: string | null;
+  inspectorEmail: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Booking {
   id: string;
   referenceNumber: string;
@@ -112,7 +131,8 @@ export interface AuditEvent {
     | 'Profile'
     | 'Consent'
     | 'DeletionRequest'
-    | 'BreachIncident';
+    | 'BreachIncident'
+    | 'DamageReport';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
