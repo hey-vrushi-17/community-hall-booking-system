@@ -16,6 +16,7 @@ import {
   Heart,
   MapPin,
   ArrowRight,
+  Edit3,
 } from 'lucide-react';
 import { Booking, DamageReport, Hall } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,14 @@ export function MyRequestsClient() {
   const [cancelReason, setCancelReason] = React.useState('');
   const [isCancelling, setIsCancelling] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
+  const [modTarget, setModTarget] = React.useState<{
+    booking: Booking;
+    type: 'CHANGE' | 'CANCELLATION';
+  } | null>(null);
+  const [modReason, setModReason] = React.useState('');
+  const [modChanges, setModChanges] = React.useState('');
+  const [modSubmitting, setModSubmitting] = React.useState(false);
+  const [modError, setModError] = React.useState<string | null>(null);
   const [actionBanner, setActionBanner] = React.useState<string | null>(null);
   const [showWelcome, setShowWelcome] = React.useState(() => {
     if (typeof window === 'undefined') return false;
@@ -193,6 +202,39 @@ export function MyRequestsClient() {
       }
     } finally {
       setRemovingFavId(null);
+    }
+  };
+
+  const handleAccountModification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modTarget || !currentUser || modSubmitting) return;
+    setModSubmitting(true);
+    setModError(null);
+    try {
+      const res = await fetch('/api/bookings/visitor-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceNumber: modTarget.booking.referenceNumber,
+          requesterEmail: modTarget.booking.requesterEmail || currentUser.email,
+          requestType: modTarget.type,
+          reason: modReason,
+          requestedChanges: modTarget.type === 'CHANGE' ? modChanges : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setModError(data.error || 'Unable to submit request.');
+        return;
+      }
+      setActionBanner(data.message);
+      setModTarget(null);
+      setModReason('');
+      setModChanges('');
+    } catch {
+      setModError('Network error while submitting request.');
+    } finally {
+      setModSubmitting(false);
     }
   };
 
@@ -564,11 +606,43 @@ export function MyRequestsClient() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-                      <Link href={`/request/confirmation?ref=${b.referenceNumber}`}>
+                      <Link href={`/track?ref=${encodeURIComponent(b.referenceNumber)}`}>
                         <Button variant="outline" size="sm" className="text-xs">
-                          View Details
+                          Track &amp; History
                         </Button>
                       </Link>
+                      {(b.status === 'PENDING' || b.status === 'APPROVED') && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setModTarget({ booking: b, type: 'CHANGE' });
+                            setModReason('');
+                            setModChanges('');
+                            setModError(null);
+                          }}
+                          className="text-xs gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Request Change</span>
+                        </Button>
+                      )}
+                      {b.status === 'APPROVED' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setModTarget({ booking: b, type: 'CANCELLATION' });
+                            setModReason('');
+                            setModChanges('');
+                            setModError(null);
+                          }}
+                          className="text-xs gap-1 text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Request Cancellation</span>
+                        </Button>
+                      )}
                       {b.status === 'PENDING' && (
                         <Button
                           variant="destructive"
@@ -654,6 +728,80 @@ export function MyRequestsClient() {
               </Button>
             </div>
           </div>
+        </Modal>
+
+        {/* Change / Cancellation Request Modal (Account) */}
+        <Modal
+          isOpen={Boolean(modTarget)}
+          onClose={() => setModTarget(null)}
+          title={
+            modTarget?.type === 'CHANGE'
+              ? 'Request Booking Change'
+              : 'Request Booking Cancellation'
+          }
+          description={
+            modTarget
+              ? `${modTarget.booking.referenceNumber} • ${modTarget.booking.hallName}`
+              : undefined
+          }
+          maxWidth="md"
+        >
+          {modTarget && (
+            <form onSubmit={handleAccountModification} className="space-y-4 text-xs">
+              {modError && <Alert variant="error">{modError}</Alert>}
+              <p className="text-[#615B52] leading-relaxed">
+                {modTarget.type === 'CHANGE'
+                  ? 'Change requests require at least 48 hours notice. Your original booking remains unchanged until staff review.'
+                  : 'Cancellation requests require at least 24 hours notice. Approved time slots remain reserved until staff confirm the cancellation.'}
+              </p>
+              {modTarget.type === 'CHANGE' && (
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    Requested Changes *
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={modChanges}
+                    onChange={(e) => setModChanges(e.target.value)}
+                    placeholder="e.g. Move time to 14:00 – 18:00 or update expected attendees"
+                    className="w-full p-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5]"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">Reason *</label>
+                <textarea
+                  required
+                  rows={2}
+                  value={modReason}
+                  onChange={(e) => setModReason(e.target.value)}
+                  placeholder="Briefly explain why you are requesting this change or cancellation."
+                  className="w-full p-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5DFD5]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setModTarget(null)}
+                  className="text-xs"
+                >
+                  Close
+                </Button>
+                <Button
+                  type="submit"
+                  variant={modTarget.type === 'CANCELLATION' ? 'destructive' : 'primary'}
+                  size="sm"
+                  disabled={modSubmitting}
+                  className="text-xs"
+                >
+                  {modSubmitting ? 'Submitting...' : 'Notify Staff & Submit'}
+                </Button>
+              </div>
+            </form>
+          )}
         </Modal>
       </div>
     );
