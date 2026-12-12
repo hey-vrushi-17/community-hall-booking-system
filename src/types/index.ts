@@ -71,6 +71,8 @@ export interface WaitlistEntry {
   updatedAt: string;
 }
 
+
+
 export type DamageReportStatus = 'NO_DAMAGE' | 'UNDER_REVIEW' | 'PENALTY_ASSESSED';
 export type InspectionStage = 'PRE_EVENT' | 'POST_EVENT';
 export type DisputeStatus = 'NONE' | 'OPEN' | 'RESOLVED';
@@ -104,6 +106,8 @@ export interface BookingPaymentRecord {
   updatedAt: string;
 }
 
+
+
 export interface DamageReport {
   id: string;
   bookingId: string;
@@ -128,6 +132,8 @@ export interface DamageReport {
   createdAt: string;
   updatedAt: string;
 }
+
+
 
 export interface Booking {
   id: string;
@@ -199,7 +205,8 @@ export interface AuditEvent {
     | 'MultiBooking'
     | 'Backup'
     | 'DocumentTemplate'
-    | 'StaffTask';
+    | 'StaffTask'
+    | 'SupportTicket';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -404,6 +411,8 @@ export interface EventFeedback {
   updatedAt: string;
 }
 
+
+
 export interface MultiBookingItem {
   bookingId: string;
   referenceNumber: string;
@@ -437,6 +446,8 @@ export interface MultiBookingGroup {
   createdAt: string;
   updatedAt: string;
 }
+
+
 
 export interface BackupSnapshotPayload {
   version: string;
@@ -493,6 +504,8 @@ export interface DocumentTemplate {
   updatedAt: string;
 }
 
+
+
 export type StaffTaskCategory = 'INSPECTION' | 'SETUP' | 'CLEANING' | 'MAINTENANCE';
 export type StaffTaskStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED';
 
@@ -510,6 +523,35 @@ export interface StaffTask {
   status: StaffTaskStatus;
   createdBy: string;
   completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+
+
+export type SupportTicketStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED';
+export type SupportTicketCategory =
+  | 'BOOKING_CHANGE'
+  | 'PAYMENT_REFUND'
+  | 'ACCESSIBILITY_SETUP'
+  | 'TECHNICAL'
+  | 'OTHER';
+
+export interface SupportTicket {
+  id: string;
+  ticketReference: string;
+  bookingReference?: string | null;
+  bookingId?: string | null;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  category: SupportTicketCategory;
+  subject: string;
+  message: string;
+  status: SupportTicketStatus;
+  staffResponse?: string | null;
+  respondedBy?: string | null;
+  respondedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

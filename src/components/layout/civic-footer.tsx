@@ -52,6 +52,11 @@ export function CivicFooter() {
                 </Link>
               </li>
               <li>
+                <Link href="/support" className="hover:text-[#1A3B2B] transition-colors">
+                  Help &amp; Support Center
+                </Link>
+              </li>
+              <li>
                 <Link href="/#how-it-works" className="hover:text-[#1A3B2B] transition-colors">
                   How Booking Requests Are Reviewed
                 </Link>

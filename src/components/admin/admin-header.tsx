@@ -22,6 +22,7 @@ import {
   DatabaseBackup,
   FileText,
   ListChecks,
+  LifeBuoy,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -94,6 +95,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/feedback',
       label: 'Feedback',
       icon: MessageSquareText,
+    },
+    {
+      href: '/admin/support',
+      label: 'Support',
+      icon: LifeBuoy,
     },
     {
       href: '/admin/reports',

@@ -77,7 +77,9 @@ export function CivicHeader() {
               {t('staffPortal')}
             </Link>
             <span className="opacity-40">•</span>
-            <span>Support: facilities@civic.example</span>
+            <Link href="/support" className="text-white hover:text-[#9DD4AE] transition-colors">
+              Help &amp; Support
+            </Link>
           </div>
         </div>
       </div>
