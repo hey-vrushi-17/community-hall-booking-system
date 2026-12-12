@@ -20,6 +20,7 @@ import {
   QrCode,
   MessageSquareText,
   DatabaseBackup,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -52,6 +53,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/halls',
       label: 'Facility Halls',
       icon: Building,
+    },
+    {
+      href: '/admin/templates',
+      label: 'Templates',
+      icon: FileText,
     },
     {
       href: '/admin/maintenance',

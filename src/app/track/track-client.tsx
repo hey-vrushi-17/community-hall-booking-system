@@ -3,8 +3,8 @@
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Building, Calendar, Users, Clock, History, Edit3, XCircle, Layers } from 'lucide-react';
-import { AuditEvent, Booking, MultiBookingGroup } from '@/types';
+import { Search, Building, Calendar, Users, Clock, History, Edit3, XCircle, Layers, FileText, Download, Eye } from 'lucide-react';
+import { AuditEvent, Booking, DocumentTemplate, MultiBookingGroup } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -23,6 +23,8 @@ export function TrackRequestClient() {
   const [booking, setBooking] = React.useState<Booking | null>(null);
   const [multiGroup, setMultiGroup] = React.useState<MultiBookingGroup | null>(null);
   const [history, setHistory] = React.useState<AuditEvent[]>([]);
+  const [templates, setTemplates] = React.useState<DocumentTemplate[]>([]);
+  const [expandedTemplateId, setExpandedTemplateId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(Boolean(initialRef));
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [hasSearched, setHasSearched] = React.useState(Boolean(initialRef));
@@ -34,6 +36,31 @@ export function TrackRequestClient() {
   const [modError, setModError] = React.useState<string | null>(null);
   const [modSuccess, setModSuccess] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
+
+  React.useEffect(() => {
+    if (!booking) {
+      setTemplates([]);
+      setExpandedTemplateId(null);
+      return;
+    }
+    let active = true;
+    fetch(
+      `/api/templates?bookingId=${encodeURIComponent(booking.id)}&hallId=${encodeURIComponent(
+        booking.hallId
+      )}`,
+      { cache: 'no-store' }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.templates) {
+          setTemplates(data.templates);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [booking]);
 
   const fetchBooking = React.useCallback(async (code: string) => {
     if (!code.trim()) return;
@@ -575,6 +602,72 @@ export function TrackRequestClient() {
                   </div>
                 </form>
               )}
+            </div>
+          )}
+
+          {templates.length > 0 && (
+            <div className="p-6 bg-white space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#8A8275] flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-[#1A3B2B]" />
+                <span>Event Rules, Setup Instructions &amp; Required Forms ({templates.length})</span>
+              </h3>
+              <div className="space-y-2.5">
+                {templates.map((tpl) => {
+                  const isExpanded = expandedTemplateId === tpl.id;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] space-y-2 text-xs"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#1C1917]">{tpl.title}</span>
+                            <Badge variant="warning" className="text-[10px]">
+                              {tpl.category.replace(/_/g, ' ')}
+                            </Badge>
+                          </div>
+                          {tpl.description && (
+                            <p className="text-[#615B52] mt-0.5">{tpl.description}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {tpl.contentText && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setExpandedTemplateId(isExpanded ? null : tpl.id)
+                              }
+                              className="text-xs gap-1 bg-white"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              {isExpanded ? 'Hide' : 'View'}
+                            </Button>
+                          )}
+                          <a href={`/api/templates?downloadId=${encodeURIComponent(tpl.id)}`}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="text-xs gap-1 bg-white"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download
+                            </Button>
+                          </a>
+                        </div>
+                      </div>
+                      {isExpanded && tpl.contentText && (
+                        <pre className="whitespace-pre-wrap font-sans text-xs text-[#1C1917] bg-white p-3 rounded border border-[#E5DFD5]">
+                          {tpl.contentText}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

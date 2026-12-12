@@ -197,7 +197,8 @@ export interface AuditEvent {
     | 'CheckIn'
     | 'Feedback'
     | 'MultiBooking'
-    | 'Backup';
+    | 'Backup'
+    | 'DocumentTemplate';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -462,4 +463,30 @@ export interface BackupSnapshotRecord {
   storagePath?: string | null;
   payload?: BackupSnapshotPayload;
   createdAt: string;
+}
+
+export type DocumentTemplateCategory =
+  | 'EVENT_RULES'
+  | 'SETUP_INSTRUCTIONS'
+  | 'REQUIRED_FORM'
+  | 'OTHER';
+
+export type DocumentTemplateTarget = 'HALL' | 'BOOKING';
+
+export interface DocumentTemplate {
+  id: string;
+  title: string;
+  category: DocumentTemplateCategory;
+  description?: string | null;
+  targetType: DocumentTemplateTarget;
+  targetId: string;
+  targetLabel?: string;
+  contentText?: string | null;
+  fileName?: string | null;
+  filePath?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+  attachedBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
