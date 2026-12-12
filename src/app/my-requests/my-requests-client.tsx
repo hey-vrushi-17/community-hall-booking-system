@@ -869,6 +869,17 @@ export function MyRequestsClient() {
                           Track &amp; History
                         </Button>
                       </Link>
+                      {b.status === 'APPROVED' && new Date(b.endTime).getTime() <= Date.now() && (
+                        <Link href={`/feedback?ref=${encodeURIComponent(b.referenceNumber)}`}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-xs text-[#C85A32] border-[#F1CEBF] hover:bg-[#FAEEE8]"
+                          >
+                            Rate Event
+                          </Button>
+                        </Link>
+                      )}
                       {(b.status === 'PENDING' || b.status === 'APPROVED') && (
                         <Button
                           variant="outline"

@@ -194,7 +194,8 @@ export interface AuditEvent {
     | 'DamageReport'
     | 'Payment'
     | 'Waitlist'
-    | 'CheckIn';
+    | 'CheckIn'
+    | 'Feedback';
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
@@ -372,5 +373,28 @@ export interface BookingCheckInRecord {
   inspectedBy?: string | null;
   inspectionSummary?: string | null;
   followUpTasks: FollowUpTask[];
+  updatedAt: string;
+}
+
+export interface EventFeedback {
+  id: string;
+  bookingId: string;
+  referenceNumber: string;
+  hallId: string;
+  hallName: string;
+  eventName: string;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  cleanlinessRating: number;
+  accessibilityRating: number;
+  facilitiesRating: number;
+  bookingProcessRating: number;
+  overallRating: number;
+  comments?: string | null;
+  adminResponse?: string | null;
+  respondedBy?: string | null;
+  respondedAt?: string | null;
+  createdAt: string;
   updatedAt: string;
 }

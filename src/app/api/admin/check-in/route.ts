@@ -9,6 +9,8 @@ import {
   markBookingCheckedIn,
   toggleFollowUpTask,
 } from '@/lib/services/checkin-store';
+import { getBookingByReference } from '@/lib/services/booking-store';
+import { sendFeedbackInvitationEmail } from '@/lib/services/email-service';
 
 const followUpTaskSchema = z.object({
   id: z.string().min(1),
@@ -106,7 +108,19 @@ export async function POST(request: NextRequest) {
         inspectionSummary: payload.inspectionSummary,
         followUpTasks: payload.followUpTasks,
       });
-      return NextResponse.json({ success: true, checkIn: record });
+
+      let feedbackInviteSent = false;
+      try {
+        const booking = await getBookingByReference(payload.referenceNumber);
+        if (booking) {
+          const emailRes = await sendFeedbackInvitationEmail({ booking });
+          feedbackInviteSent = emailRes.sent;
+        }
+      } catch {
+        // Non-blocking
+      }
+
+      return NextResponse.json({ success: true, checkIn: record, feedbackInviteSent });
     }
 
     const record = await toggleFollowUpTask({

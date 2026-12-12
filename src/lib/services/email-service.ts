@@ -842,3 +842,179 @@ export async function sendMaintenanceImpactEmail(params: {
 
   return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
 }
+
+export async function sendFeedbackInvitationEmail(params: {
+  booking: Booking;
+}): Promise<EmailDispatchResult> {
+  const { booking } = params;
+  if (!booking.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const siteBase =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const feedbackUrl = `${siteBase}/feedback?ref=${encodeURIComponent(booking.referenceNumber)}`;
+
+  const subject = `How was your event at ${booking.hallName || 'Community Hall'}? (${booking.referenceNumber})`;
+  const text = [
+    `Hello ${booking.requesterName},`,
+    '',
+    `Thank you for hosting "${booking.eventName}" at ${booking.hallName || 'Community Hall'} (${booking.referenceNumber}).`,
+    'We would appreciate your quick rating on cleanliness, accessibility, facilities, and the booking process:',
+    feedbackUrl,
+    '',
+    'CivicSpaces Facility Operations',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #1A3B2B;">Share Your Post-Event Feedback</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(booking.requesterName)},<br/><br/>
+        Thank you for hosting <strong>${escapeHtml(booking.eventName)}</strong> at <strong>${escapeHtml(booking.hallName || 'Community Hall')}</strong> (Reference: <code>${escapeHtml(booking.referenceNumber)}</code>).
+      </p>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Please take a minute to rate cleanliness, accessibility, facilities, and the booking process.
+      </p>
+      <a href="${escapeHtml(feedbackUrl)}" style="display: inline-block; margin-top: 8px; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        Rate Your Experience
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [booking.requesterEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: booking.requesterEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
+
+export async function sendFeedbackResponseEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  referenceNumber: string;
+  hallName: string;
+  adminResponse: string;
+}): Promise<EmailDispatchResult> {
+  if (!params.recipientEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const siteBase =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const feedbackUrl = `${siteBase}/feedback?ref=${encodeURIComponent(params.referenceNumber)}`;
+  const subject = `Staff Response to Your Feedback (${params.referenceNumber})`;
+  const text = [
+    `Hello ${params.recipientName},`,
+    '',
+    `Facility staff have responded to your feedback for ${params.hallName} (${params.referenceNumber}):`,
+    '',
+    params.adminResponse,
+    '',
+    `View details: ${feedbackUrl}`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; font-size: 18px; color: #1A3B2B;">Response to Your Event Feedback</h2>
+      <p style="font-size: 13px; color: #4D4841; line-height: 1.5;">
+        Hello ${escapeHtml(params.recipientName)},<br/><br/>
+        Thank you for reviewing <strong>${escapeHtml(params.hallName)}</strong> (<code>${escapeHtml(params.referenceNumber)}</code>). Here is our team's response:
+      </p>
+      <div style="background: #EBF3EE; border: 1px solid #CDE3D5; padding: 12px; border-radius: 8px; font-size: 13px; margin: 14px 0; color: #1A3B2B;">
+        ${escapeHtml(params.adminResponse)}
+      </div>
+      <a href="${escapeHtml(feedbackUrl)}" style="display: inline-block; margin-top: 8px; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        View Feedback &amp; Response
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromAddress, to: [params.recipientEmail], subject, text, html }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({ from: fromAddress, to: params.recipientEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
