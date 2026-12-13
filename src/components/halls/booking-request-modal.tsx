@@ -11,6 +11,12 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
 import { DocumentUploadField } from './document-upload-field';
+import { SetupPlanningSection } from './setup-planning-section';
+import {
+  calculateSetupAndEquipmentCharges,
+  EquipmentId,
+  RoomLayoutId,
+} from '@/lib/config/equipment-catalog';
 import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
@@ -70,6 +76,16 @@ function BookingRequestFormBody({
     }>
   >([]);
   const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
+  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
+  const [setupMinutes, setSetupMinutes] = React.useState<number>(30);
+  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(30);
+  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
+    tables: 0,
+    chairs: 0,
+    microphones: 0,
+    projector: 0,
+    podium: 0,
+  });
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
@@ -79,10 +95,27 @@ function BookingRequestFormBody({
   const requesterEmail = formData.requesterEmail ?? user?.email ?? '';
   const requesterPhone = formData.requesterPhone ?? user?.profile.phone ?? '';
   const requesterOrg = formData.requesterOrg ?? user?.profile.organization ?? '';
+  const equipmentRequestsList = React.useMemo(
+    () =>
+      (Object.entries(equipmentQuantities) as Array<[EquipmentId, number]>)
+        .filter(([, qty]) => qty > 0)
+        .map(([id, quantity]) => ({ id, quantity })),
+    [equipmentQuantities]
+  );
+  const setupCharges = React.useMemo(
+    () =>
+      calculateSetupAndEquipmentCharges({
+        hall,
+        roomLayout,
+        equipmentRequests: equipmentRequestsList,
+      }),
+    [hall, roomLayout, equipmentRequestsList]
+  );
   const feeSummary = calculateBookingFeeSummary(
     hall.hourlyRate,
     formData.startTime,
-    formData.endTime
+    formData.endTime,
+    setupCharges.totalExtraCharges
   );
   const isOverCapacity = Number(formData.expectedAttendees) > hall.capacity;
 
@@ -206,6 +239,10 @@ function BookingRequestFormBody({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          roomLayout,
+          setupMinutes,
+          cleanupMinutes,
+          equipmentRequests: equipmentRequestsList,
           allowDuplicateBooking,
           documents,
         }),
@@ -412,6 +449,20 @@ function BookingRequestFormBody({
           />
         </div>
       </div>
+
+      <SetupPlanningSection
+        hall={hall}
+        roomLayout={roomLayout}
+        onRoomLayoutChange={setRoomLayout}
+        setupMinutes={setupMinutes}
+        onSetupMinutesChange={setSetupMinutes}
+        cleanupMinutes={cleanupMinutes}
+        onCleanupMinutesChange={setCleanupMinutes}
+        equipmentQuantities={equipmentQuantities}
+        onEquipmentQuantityChange={(id, qty) =>
+          setEquipmentQuantities((prev) => ({ ...prev, [id]: qty }))
+        }
+      />
 
       <div>
         <Textarea

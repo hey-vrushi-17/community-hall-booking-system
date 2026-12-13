@@ -25,6 +25,7 @@ import { calculateSetupAndEquipmentCharges } from '@/lib/config/equipment-catalo
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
 import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
 import { getMultiBookingGroupByReference } from '@/lib/services/multi-booking-store';
+import { getRecurringSeriesByReference } from '@/lib/services/recurring-booking-store';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -309,6 +310,26 @@ export async function GET(request: NextRequest) {
 
     // 1. Reference number tracking lookup
     if (ref) {
+      if (ref.trim().toUpperCase().startsWith('REC-')) {
+        const recurringSeries = await getRecurringSeriesByReference(ref);
+        if (!recurringSeries) {
+          return NextResponse.json(
+            { error: `No recurring booking schedule found matching reference "${ref}".` },
+            { status: 404 }
+          );
+        }
+        return NextResponse.json(
+          {
+            recurringSeries: {
+              ...recurringSeries,
+              requesterEmail: maskEmail(recurringSeries.requesterEmail),
+              requesterPhone: maskPhone(recurringSeries.requesterPhone),
+            },
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
       if (ref.trim().toUpperCase().startsWith('MBK-')) {
         const multiGroup = await getMultiBookingGroupByReference(ref);
         if (!multiGroup) {

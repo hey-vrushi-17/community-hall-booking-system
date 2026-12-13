@@ -77,6 +77,119 @@ export function MaintenanceManagementClient({
 
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // Emergency Closure Modal state
+  const [isEmergencyModalOpen, setIsEmergencyModalOpen] = React.useState(false);
+  const [emergencyHallId, setEmergencyHallId] = React.useState(halls[0]?.id || '');
+  const [emergencyTitle, setEmergencyTitle] = React.useState('');
+  const [emergencyReason, setEmergencyReason] = React.useState('');
+  const [emergencyStartDate, setEmergencyStartDate] = React.useState(todayStr);
+  const [emergencyStartTime, setEmergencyStartTime] = React.useState('00:00');
+  const [emergencyEndDate, setEmergencyEndDate] = React.useState(todayStr);
+  const [emergencyEndTime, setEmergencyEndTime] = React.useState('23:59');
+  const [emergencyAffected, setEmergencyAffected] = React.useState<Booking[]>([]);
+  const [emergencyPreviewLoading, setEmergencyPreviewLoading] = React.useState(false);
+  const [emergencySubmitting, setEmergencySubmitting] = React.useState(false);
+  const [emergencyError, setEmergencyError] = React.useState<string | null>(null);
+
+  const previewEmergencyImpact = React.useCallback(
+    async (hallId: string, sDate: string, sTime: string, eDate: string, eTime: string) => {
+      if (!hallId || !sDate || !eDate) return;
+      const startIso = zonedLocalToUtcIso(sDate, sTime);
+      const endIso = zonedLocalToUtcIso(eDate, eTime);
+      if (new Date(endIso) <= new Date(startIso)) {
+        setEmergencyAffected([]);
+        return;
+      }
+      setEmergencyPreviewLoading(true);
+      try {
+        const res = await fetch('/api/admin/emergency-closure/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hallId, startTime: startIso, endTime: endIso }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setEmergencyAffected(data.affectedBookings || []);
+        }
+      } catch {
+        // ignore preview errors
+      } finally {
+        setEmergencyPreviewLoading(false);
+      }
+    },
+    []
+  );
+
+  const openEmergencyModal = () => {
+    const defaultHall = halls[0]?.id || '';
+    setEmergencyHallId(defaultHall);
+    setEmergencyTitle('');
+    setEmergencyReason('');
+    setEmergencyStartDate(todayStr);
+    setEmergencyStartTime('00:00');
+    setEmergencyEndDate(todayStr);
+    setEmergencyEndTime('23:59');
+    setEmergencyError(null);
+    setIsEmergencyModalOpen(true);
+    previewEmergencyImpact(defaultHall, todayStr, '00:00', todayStr, '23:59');
+  };
+
+  const applyEmergencyPreset = (days: number) => {
+    const start = new Date(`${todayStr}T00:00:00Z`);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + days);
+    const eDate = end.toISOString().slice(0, 10);
+    setEmergencyStartDate(todayStr);
+    setEmergencyStartTime('00:00');
+    setEmergencyEndDate(eDate);
+    setEmergencyEndTime('23:59');
+    previewEmergencyImpact(emergencyHallId, todayStr, '00:00', eDate, '23:59');
+  };
+
+  const handleEmergencySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (emergencySubmitting) return;
+    setEmergencyError(null);
+    const startIso = zonedLocalToUtcIso(emergencyStartDate, emergencyStartTime);
+    const endIso = zonedLocalToUtcIso(emergencyEndDate, emergencyEndTime);
+    if (new Date(endIso) <= new Date(startIso)) {
+      setEmergencyError('Closure end time must be after start time.');
+      return;
+    }
+
+    setEmergencySubmitting(true);
+    try {
+      const res = await fetch('/api/admin/emergency-closure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hallId: emergencyHallId,
+          title: emergencyTitle,
+          reason: emergencyReason,
+          startTime: startIso,
+          endTime: endIso,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEmergencyError(data.error || 'Failed to activate emergency closure.');
+        return;
+      }
+      if (data.maintenance) {
+        setMaintenanceList((prev) => [data.maintenance, ...prev]);
+      }
+      setIsEmergencyModalOpen(false);
+      setFeedback({
+        type: 'success',
+        message: data.message || 'Emergency closure activated and affected users notified.',
+      });
+    } catch {
+      setEmergencyError('Network error while activating emergency closure.');
+    } finally {
+      setEmergencySubmitting(false);
+    }
+  };
+
   React.useEffect(() => {
     if (feedback) {
       const timer = setTimeout(() => setFeedback(null), 6000);
@@ -383,13 +496,23 @@ export function MaintenanceManagementClient({
           </div>
         </div>
 
-        <Button
-          onClick={openScheduleModal}
-          className="bg-[#1A3B2B] hover:bg-[#142e22] text-white flex items-center justify-center gap-2"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Schedule Maintenance</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            onClick={openEmergencyModal}
+            className="bg-[#B42318] hover:bg-[#912018] text-white flex items-center justify-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            <span>Emergency Closure</span>
+          </Button>
+          <Button
+            onClick={openScheduleModal}
+            className="bg-[#1A3B2B] hover:bg-[#142e22] text-white flex items-center justify-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Schedule Maintenance</span>
+          </Button>
+        </div>
       </div>
 
       {filteredList.length === 0 ? (
@@ -672,6 +795,257 @@ export function MaintenanceManagementClient({
                     : editingItem
                     ? 'Update Maintenance'
                     : 'Schedule Closure'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isEmergencyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl border border-[#FECDCA] shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#FECDCA] bg-[#FEF3F2]">
+              <h3 className="text-base font-bold text-[#912018] flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5" />
+                <span>Emergency Facility Closure</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsEmergencyModalOpen(false)}
+                className="text-[#912018] hover:text-[#1C1917]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEmergencySubmit} className="p-6 space-y-4 text-xs">
+              {emergencyError && (
+                <div className="p-3 rounded-md bg-[#FEF3F2] border border-[#FECDCA] text-[#B42318]">
+                  {emergencyError}
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  Affected Community Hall *
+                </label>
+                <select
+                  required
+                  value={emergencyHallId}
+                  onChange={(e) => {
+                    const nextHall = e.target.value;
+                    setEmergencyHallId(nextHall);
+                    previewEmergencyImpact(
+                      nextHall,
+                      emergencyStartDate,
+                      emergencyStartTime,
+                      emergencyEndDate,
+                      emergencyEndTime
+                    );
+                  }}
+                  className="w-full p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md text-[#1C1917]"
+                >
+                  {halls.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name} ({h.neighborhood})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#615B52]">Quick Duration:</span>
+                <button
+                  type="button"
+                  onClick={() => applyEmergencyPreset(0)}
+                  className="px-2 py-1 rounded border border-[#E5DFD5] bg-[#FBF9F5] hover:bg-white text-[11px] font-medium"
+                >
+                  Rest of Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyEmergencyPreset(1)}
+                  className="px-2 py-1 rounded border border-[#E5DFD5] bg-[#FBF9F5] hover:bg-white text-[11px] font-medium"
+                >
+                  2 Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyEmergencyPreset(3)}
+                  className="px-2 py-1 rounded border border-[#E5DFD5] bg-[#FBF9F5] hover:bg-white text-[11px] font-medium"
+                >
+                  4 Days
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    Start Date ({tzLabel})
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={emergencyStartDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmergencyStartDate(val);
+                      previewEmergencyImpact(
+                        emergencyHallId,
+                        val,
+                        emergencyStartTime,
+                        emergencyEndDate,
+                        emergencyEndTime
+                      );
+                    }}
+                    className="w-full p-2 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">Start Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={emergencyStartTime}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmergencyStartTime(val);
+                      previewEmergencyImpact(
+                        emergencyHallId,
+                        emergencyStartDate,
+                        val,
+                        emergencyEndDate,
+                        emergencyEndTime
+                      );
+                    }}
+                    className="w-full p-2 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    End Date ({tzLabel})
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={emergencyEndDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmergencyEndDate(val);
+                      previewEmergencyImpact(
+                        emergencyHallId,
+                        emergencyStartDate,
+                        emergencyStartTime,
+                        val,
+                        emergencyEndTime
+                      );
+                    }}
+                    className="w-full p-2 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">End Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={emergencyEndTime}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmergencyEndTime(val);
+                      previewEmergencyImpact(
+                        emergencyHallId,
+                        emergencyStartDate,
+                        emergencyStartTime,
+                        emergencyEndDate,
+                        val
+                      );
+                    }}
+                    className="w-full p-2 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  Emergency Closure Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={emergencyTitle}
+                  onChange={(e) => setEmergencyTitle(e.target.value)}
+                  placeholder="e.g., Water Main Break / Electrical Outage"
+                  className="w-full p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  Public Notice &amp; Reason *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={emergencyReason}
+                  onChange={(e) => setEmergencyReason(e.target.value)}
+                  placeholder="Explain why the facility is closed and advise affected users to reschedule or choose an alternate venue."
+                  className="w-full p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded-md"
+                />
+              </div>
+
+              <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] space-y-2">
+                <div className="flex items-center justify-between font-bold text-[#1C1917]">
+                  <span>
+                    Affected Bookings ({emergencyAffected.length})
+                  </span>
+                  {emergencyPreviewLoading && (
+                    <span className="text-[11px] font-normal text-[#615B52]">Checking...</span>
+                  )}
+                </div>
+                {emergencyAffected.length === 0 ? (
+                  <p className="text-[11px] text-[#615B52]">
+                    No approved or pending bookings overlap this closure window.
+                  </p>
+                ) : (
+                  <ul className="max-h-36 overflow-y-auto divide-y divide-[#E5DFD5] bg-white rounded border border-[#E5DFD5]">
+                    {emergencyAffected.map((b) => (
+                      <li key={b.id} className="p-2 flex items-center justify-between gap-2 text-[11px]">
+                        <div>
+                          <span className="font-mono font-bold text-[#1A3B2B]">
+                            {b.referenceNumber}
+                          </span>{' '}
+                          <span className="font-semibold text-[#1C1917]">{b.eventName}</span>
+                          <div className="text-[#615B52]">
+                            {b.requesterName} ({b.requesterEmail}) &bull; {formatDateInAppTz(b.startTime)}
+                          </div>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-[#FAEEE8] text-[#9A3412] font-semibold text-[10px]">
+                          {b.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E5DFD5]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsEmergencyModalOpen(false)}
+                  disabled={emergencySubmitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={emergencySubmitting}
+                  className="bg-[#B42318] hover:bg-[#912018] text-white"
+                >
+                  {emergencySubmitting
+                    ? 'Closing Hall & Notifying...'
+                    : `Close Hall & Notify (${emergencyAffected.length})`}
                 </Button>
               </div>
             </form>

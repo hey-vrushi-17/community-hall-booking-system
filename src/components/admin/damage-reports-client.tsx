@@ -10,12 +10,14 @@ import {
   AlertCircle,
   CheckCircle2,
   Edit3,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   AuditEvent,
   Booking,
   DamageReport,
   DamageReportStatus,
+  DepositTrackingSummary,
   InspectionStage,
   UploadedBookingDocument,
 } from '@/types';
@@ -78,6 +80,76 @@ export function DamageReportsClient({
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  // Deposit return drawer/inline state per report
+  const [depositTargetBookingId, setDepositTargetBookingId] = React.useState<string | null>(null);
+  const [depositSummary, setDepositSummary] = React.useState<DepositTrackingSummary | null>(null);
+  const [depositReturnAmount, setDepositReturnAmount] = React.useState('0');
+  const [depositReturnMethod, setDepositReturnMethod] = React.useState<
+    'BANK_TRANSFER' | 'STRIPE_REFUND' | 'CASH_DESK'
+  >('BANK_TRANSFER');
+  const [depositReturnRef, setDepositReturnRef] = React.useState('');
+  const [depositReturnNotes, setDepositReturnNotes] = React.useState('');
+  const [depositSaving, setDepositSaving] = React.useState(false);
+  const [depositFeedback, setDepositFeedback] = React.useState<string | null>(null);
+
+  const openDepositReturn = async (targetBookingId: string, suggestedDeduction: number) => {
+    if (depositTargetBookingId === targetBookingId) {
+      setDepositTargetBookingId(null);
+      return;
+    }
+    setDepositTargetBookingId(targetBookingId);
+    setDepositFeedback(null);
+    setDepositReturnRef('');
+    setDepositReturnNotes('');
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(targetBookingId)}/deposit-return`,
+        { cache: 'no-store' }
+      );
+      const data = await res.json();
+      if (res.ok && data.summary) {
+        const s = data.summary as DepositTrackingSummary;
+        setDepositSummary(s);
+        const suggestedReturn = Math.max(0, s.requiredDeposit - suggestedDeduction);
+        setDepositReturnAmount(String(suggestedReturn));
+      }
+    } catch {
+      setDepositFeedback('Unable to load deposit summary.');
+    }
+  };
+
+  const handleRecordDepositReturn = async (targetBookingId: string) => {
+    if (depositSaving) return;
+    setDepositSaving(true);
+    setDepositFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(targetBookingId)}/deposit-return`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            returnedAmount: Number(depositReturnAmount) || 0,
+            returnMethod: depositReturnMethod,
+            referenceCode: depositReturnRef.trim() || undefined,
+            notes: depositReturnNotes.trim() || undefined,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setDepositFeedback(data.error || 'Failed to record deposit return.');
+        return;
+      }
+      if (data.summary) setDepositSummary(data.summary);
+      setDepositFeedback(data.message || 'Deposit return recorded.');
+    } catch {
+      setDepositFeedback('Network error while recording deposit return.');
+    } finally {
+      setDepositSaving(false);
+    }
+  };
 
   const reloadAll = async () => {
     const res = await fetch('/api/admin/damage-reports', { cache: 'no-store' });
@@ -469,6 +541,16 @@ export function DamageReportsClient({
                             type="button"
                             variant="outline"
                             size="sm"
+                            onClick={() => openDepositReturn(r.bookingId, r.repairCost)}
+                            className="h-7 px-2 text-[11px] gap-1 text-[#1A3B2B] border-[#CDE3D5]"
+                          >
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>Deposit Return</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => startEdit(r)}
                             className="h-7 px-2 text-[11px] gap-1"
                           >
@@ -506,6 +588,87 @@ export function DamageReportsClient({
                               <span>{ev.name}</span>
                             </a>
                           ))}
+                        </div>
+                      )}
+
+                      {depositTargetBookingId === r.bookingId && depositSummary && (
+                        <div className="mt-2 p-3 rounded border border-[#CDE3D5] bg-white space-y-2.5 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1C1917]">
+                            <span>
+                              Deposit Return — Required: ₹
+                              {depositSummary.requiredDeposit.toLocaleString('en-IN')}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#EBF3EE] text-[#1A3B2B] text-[10px]">
+                              Status: {depositSummary.refundStatus.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="block font-semibold text-[#47433E] mb-1">
+                                Return Amount (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={depositSummary.requiredDeposit}
+                                value={depositReturnAmount}
+                                onChange={(e) => setDepositReturnAmount(e.target.value)}
+                                className="w-full h-8 px-2 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[#47433E] mb-1">
+                                Return Method
+                              </label>
+                              <select
+                                value={depositReturnMethod}
+                                onChange={(e) =>
+                                  setDepositReturnMethod(
+                                    e.target.value as 'BANK_TRANSFER' | 'STRIPE_REFUND' | 'CASH_DESK'
+                                  )
+                                }
+                                className="w-full h-8 px-2 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                              >
+                                <option value="BANK_TRANSFER">Bank Transfer</option>
+                                <option value="STRIPE_REFUND">Stripe Refund</option>
+                                <option value="CASH_DESK">Municipal Cash Desk</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[#47433E] mb-1">
+                                Reference / Receipt #
+                              </label>
+                              <input
+                                type="text"
+                                value={depositReturnRef}
+                                onChange={(e) => setDepositReturnRef(e.target.value)}
+                                placeholder="e.g. TXN-9942"
+                                className="w-full h-8 px-2 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                            <input
+                              type="text"
+                              value={depositReturnNotes}
+                              onChange={(e) => setDepositReturnNotes(e.target.value)}
+                              placeholder="Notes (e.g., Full deposit returned after clean inspection)"
+                              className="flex-1 h-8 px-2 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              disabled={depositSaving}
+                              onClick={() => handleRecordDepositReturn(r.bookingId)}
+                              className="h-8 text-[11px] shrink-0"
+                            >
+                              {depositSaving ? 'Recording...' : 'Record Deposit Return'}
+                            </Button>
+                          </div>
+                          {depositFeedback && (
+                            <p className="font-semibold text-[#1A3B2B]">{depositFeedback}</p>
+                          )}
                         </div>
                       )}
                     </div>

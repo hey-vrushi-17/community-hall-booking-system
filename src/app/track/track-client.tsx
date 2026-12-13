@@ -3,8 +3,14 @@
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Building, Calendar, Users, Clock, History, Edit3, XCircle, Layers, FileText, Download, Eye } from 'lucide-react';
-import { AuditEvent, Booking, DocumentTemplate, MultiBookingGroup } from '@/types';
+import { Search, Building, Calendar, Users, Clock, History, Edit3, XCircle, Layers, FileText, Download, Eye, Repeat } from 'lucide-react';
+import { BookingAmendmentPanel } from '@/components/halls/booking-amendment-panel';
+import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
+import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-banner';
+import { VenueAccessCard } from '@/components/halls/venue-access-card';
+import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
+import { AuditEvent, Booking, DocumentTemplate, MultiBookingGroup, RecurringBookingSeries } from '@/types';
+import { formatRecurrenceLabel } from '@/lib/utils/recurrence';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -22,6 +28,7 @@ export function TrackRequestClient() {
   const [refInput, setRefInput] = React.useState(initialRef);
   const [booking, setBooking] = React.useState<Booking | null>(null);
   const [multiGroup, setMultiGroup] = React.useState<MultiBookingGroup | null>(null);
+  const [recurringSeries, setRecurringSeries] = React.useState<RecurringBookingSeries | null>(null);
   const [history, setHistory] = React.useState<AuditEvent[]>([]);
   const [templates, setTemplates] = React.useState<DocumentTemplate[]>([]);
   const [expandedTemplateId, setExpandedTemplateId] = React.useState<string | null>(null);
@@ -81,20 +88,29 @@ export function TrackRequestClient() {
         setErrorMessage(data.error || 'No matching booking request found.');
         setBooking(null);
         setMultiGroup(null);
+        setRecurringSeries(null);
+        setHistory([]);
+      } else if (data.recurringSeries) {
+        setRecurringSeries(data.recurringSeries);
+        setMultiGroup(null);
+        setBooking(null);
         setHistory([]);
       } else if (data.multiGroup) {
         setMultiGroup(data.multiGroup);
+        setRecurringSeries(null);
         setBooking(null);
         setHistory([]);
       } else {
         setBooking(data.booking);
         setMultiGroup(null);
+        setRecurringSeries(null);
         setHistory(data.history || []);
       }
     } catch {
       setErrorMessage('Network error occurred while fetching tracking details.');
       setBooking(null);
       setMultiGroup(null);
+      setRecurringSeries(null);
       setHistory([]);
     } finally {
       setIsLoading(false);
@@ -112,14 +128,22 @@ export function TrackRequestClient() {
           setErrorMessage(data.error || 'No matching booking request found.');
           setBooking(null);
           setMultiGroup(null);
+          setRecurringSeries(null);
+          setHistory([]);
+        } else if (data.recurringSeries) {
+          setRecurringSeries(data.recurringSeries);
+          setMultiGroup(null);
+          setBooking(null);
           setHistory([]);
         } else if (data.multiGroup) {
           setMultiGroup(data.multiGroup);
+          setRecurringSeries(null);
           setBooking(null);
           setHistory([]);
         } else {
           setBooking(data.booking);
           setMultiGroup(null);
+          setRecurringSeries(null);
           setHistory(data.history || []);
         }
       })
@@ -255,6 +279,85 @@ export function TrackRequestClient() {
         <Alert variant="error" title="Record Lookup Notice">
           {errorMessage}
         </Alert>
+      )}
+
+      {recurringSeries && (
+        <div className="civic-card bg-white border border-[#E5DFD5] divide-y divide-[#E5DFD5] overflow-hidden">
+          <div className="p-6 bg-[#FBF9F5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Repeat className="w-4 h-4 text-[#1A3B2B]" />
+                <span className="text-xs text-[#8A8275] font-semibold uppercase">
+                  Recurring Schedule ({formatRecurrenceLabel(recurringSeries.frequency)})
+                </span>
+                <span className="font-mono text-base font-bold text-[#1C1917] tracking-wider">
+                  {recurringSeries.seriesReference}
+                </span>
+              </div>
+              <h2 className="text-xl font-bold text-[#1C1917] tracking-tight">
+                {recurringSeries.eventName}
+              </h2>
+              <p className="text-xs text-[#615B52] mt-0.5">
+                {recurringSeries.hallName} &bull; {recurringSeries.items.length} scheduled dates &bull;{' '}
+                {recurringSeries.expectedAttendees} expected guests
+              </p>
+            </div>
+            <div className="text-left sm:text-right text-xs">
+              <span className="block text-[#615B52] uppercase font-semibold">Combined Est. Total</span>
+              <span className="text-xl font-bold text-[#1A3B2B]">
+                ₹{recurringSeries.combinedEstimatedTotal.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#615B52]">
+              All Requested Dates
+            </h3>
+            <div className="space-y-2.5">
+              {recurringSeries.items.map((item) => (
+                <div
+                  key={item.bookingId}
+                  className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-[#1A3B2B]">
+                        #{item.occurrenceIndex} &bull; {item.referenceNumber}
+                      </span>
+                      <span className="font-bold text-[#1C1917]">{item.bookingDate}</span>
+                      {item.status && (
+                        <Badge
+                          variant={
+                            item.status === 'APPROVED'
+                              ? 'success'
+                              : item.status === 'REJECTED' || item.status === 'CANCELLED'
+                              ? 'danger'
+                              : 'warning'
+                          }
+                          className="text-[10px]"
+                        >
+                          {item.status}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-[#47433E]">
+                      {item.startTime} – {item.endTime} ({item.durationHours}h) &bull; Est. ₹
+                      {item.estimatedTotal.toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/track?ref=${encodeURIComponent(item.referenceNumber)}`}
+                    onClick={() => fetchBooking(item.referenceNumber)}
+                    className="text-xs font-semibold text-[#1A3B2B] hover:underline shrink-0"
+                  >
+                    Inspect Individual Request →
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {multiGroup && (
@@ -460,6 +563,23 @@ export function TrackRequestClient() {
             </div>
           </div>
 
+          {(booking.status === 'APPROVED' || booking.status === 'PENDING') && (
+            <div className="px-6 pt-4 bg-white">
+              <ClosureRebookingBanner booking={booking} />
+            </div>
+          )}
+
+          {booking.status === 'APPROVED' && (
+            <div className="p-6 bg-white space-y-4">
+              <CalendarExportButtons booking={booking} />
+              <VenueAccessCard bookingId={booking.id} bookingStatus={booking.status} />
+              <DepositTrackingCard
+                bookingId={booking.id}
+                bookingReference={booking.referenceNumber}
+              />
+            </div>
+          )}
+
           {(booking.status === 'PENDING' || booking.status === 'APPROVED') && (
             <div className="p-6 bg-[#FBF9F5] space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -525,7 +645,11 @@ export function TrackRequestClient() {
                 </Alert>
               )}
 
-              {modType && (
+              {modType === 'CHANGE' && booking.status === 'APPROVED' ? (
+                <div className="pt-2">
+                  <BookingAmendmentPanel booking={booking} />
+                </div>
+              ) : modType && (
                 <form
                   onSubmit={handleModificationSubmit}
                   className="p-4 rounded-lg bg-white border border-[#E5DFD5] space-y-3 text-xs"

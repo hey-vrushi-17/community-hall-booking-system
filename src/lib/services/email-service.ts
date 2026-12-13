@@ -6,6 +6,7 @@ import {
   generateReceiptPdfBuffer,
   getSecureReceiptUrl,
 } from '@/lib/services/receipt-service';
+import { getVenueAccessForHall } from '@/lib/services/venue-access-service';
 
 export type BookingEmailEvent =
   | 'SUBMITTED'
@@ -253,6 +254,18 @@ export async function sendBookingReceiptEmail(
   const pdfFilename = `Receipt-${booking.referenceNumber}.pdf`;
 
   const isConfirmed = booking.status === 'APPROVED';
+  const venueAccess =
+    isConfirmed && hall ? await getVenueAccessForHall(hall).catch(() => null) : null;
+  const setupOpensStr = venueAccess
+    ? formatTimeInAppTz(
+        new Date(new Date(booking.startTime).getTime() - venueAccess.setupMinutesBefore * 60 * 1000).toISOString()
+      )
+    : null;
+  const clearByStr = venueAccess
+    ? formatTimeInAppTz(
+        new Date(new Date(booking.endTime).getTime() + venueAccess.teardownMinutesAfter * 60 * 1000).toISOString()
+      )
+    : null;
   const subject = isConfirmed
     ? `Booking Confirmation & Receipt — ${receipt.referenceNumber} (${receipt.hallName})`
     : `Booking Request Receipt — ${receipt.referenceNumber} (${receipt.hallName})`;
@@ -278,6 +291,17 @@ export async function sendBookingReceiptEmail(
     `Total Amount: Rs. ${receipt.totalAmount.toLocaleString('en-IN')}`,
     `Payment Status: ${receipt.paymentStatus}`,
     `Payment Method: ${receipt.paymentMethod}`,
+    ...(isConfirmed && venueAccess
+      ? [
+          '',
+          'Venue Access Instructions (Private to Booker):',
+          `- Arrival Details: ${venueAccess.arrivalDetails}`,
+          `- Entry Instructions: ${venueAccess.entryInstructions}`,
+          `- Setup Window: Opens at ${setupOpensStr} (${venueAccess.setupMinutesBefore} mins prior); Premises clear by ${clearByStr} (${venueAccess.teardownMinutesAfter} mins after end)`,
+          ...(venueAccess.setupNotes ? [`- Setup Notes: ${venueAccess.setupNotes}`] : []),
+          `- Staff Contact: ${venueAccess.staffContactName} (${venueAccess.staffContactRole}) • ${venueAccess.staffContactPhone} • ${venueAccess.staffContactEmail}`,
+        ]
+      : []),
     ...(isConfirmed
       ? [
           '',
@@ -332,6 +356,17 @@ export async function sendBookingReceiptEmail(
         </div>
         <p style="margin: 10px 0 4px; font-size: 12px; color: #4D4841;"><strong>Payment Status:</strong> ${escapeHtml(receipt.paymentStatus)}</p>
         <p style="margin: 0; font-size: 12px; color: #4D4841;"><strong>Payment Method:</strong> ${escapeHtml(receipt.paymentMethod)}</p>
+        ${
+          isConfirmed && venueAccess
+            ? `<div style="margin-top: 12px; padding: 12px; border-radius: 8px; background: #EBF3EE; border: 1px solid #C6DFCE; font-size: 12px; color: #1C1917;">
+                <div style="font-weight: bold; color: #1A3B2B; margin-bottom: 6px;">Venue Access Instructions (Private to Booker)</div>
+                <p style="margin: 0 0 6px; color: #37332E;"><strong>Arrival Details:</strong> ${escapeHtml(venueAccess.arrivalDetails)}</p>
+                <p style="margin: 0 0 6px; color: #37332E;"><strong>Entry Instructions:</strong> ${escapeHtml(venueAccess.entryInstructions)}</p>
+                <p style="margin: 0 0 6px; color: #37332E;"><strong>Setup &amp; Teardown:</strong> Setup opens at ${escapeHtml(setupOpensStr || '')} (${venueAccess.setupMinutesBefore} mins prior). Clear premises by ${escapeHtml(clearByStr || '')} (${venueAccess.teardownMinutesAfter} mins after end).${venueAccess.setupNotes ? ' ' + escapeHtml(venueAccess.setupNotes) : ''}</p>
+                <p style="margin: 0; color: #37332E;"><strong>Staff Contact:</strong> ${escapeHtml(venueAccess.staffContactName)} (${escapeHtml(venueAccess.staffContactRole)}) • ${escapeHtml(venueAccess.staffContactPhone)} • ${escapeHtml(venueAccess.staffContactEmail)}</p>
+              </div>`
+            : ''
+        }
         ${
           isConfirmed
             ? `<div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #E5DFD5; font-size: 12px; color: #1C1917;"><strong>Next Steps:</strong><ol style="margin: 6px 0 0; padding-left: 18px; color: #4D4841;"><li>Save or print the attached PDF receipt for venue check-in.</li><li>Settle the rental fee and refundable deposit per Payment Terms.</li><li>Present your booking reference (${escapeHtml(receipt.referenceNumber)}) upon arrival.</li></ol></div>`

@@ -3,14 +3,15 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus, Plus, Trash2, Layers, ShieldAlert } from 'lucide-react';
-import { Hall, UploadedBookingDocument } from '@/types';
+import { Calendar, Building, ArrowRight, CheckCircle2, AlertCircle, UserCheck, LogIn, BellPlus, Plus, Trash2, Layers, ShieldAlert, Repeat } from 'lucide-react';
+import { Hall, RecurrenceFrequency, UploadedBookingDocument } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Alert } from '@/components/ui/alert';
 import { DocumentUploadField } from './document-upload-field';
+import { SetupPlanningSection } from './setup-planning-section';
 import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
@@ -73,6 +74,8 @@ export function StandaloneBookingForm({
   >([]);
   const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
   const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
+  const [setupMinutes, setSetupMinutes] = React.useState<number>(30);
+  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(30);
   const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
     tables: 0,
     chairs: 0,
@@ -92,7 +95,28 @@ export function StandaloneBookingForm({
     return d.toISOString().slice(0, 10);
   };
 
-  const [bookingMode, setBookingMode] = React.useState<'SINGLE' | 'MULTI'>('SINGLE');
+  const [bookingMode, setBookingMode] = React.useState<'SINGLE' | 'MULTI' | 'RECURRING'>('SINGLE');
+  const [recurrenceFrequency, setRecurrenceFrequency] = React.useState<RecurrenceFrequency>('WEEKLY');
+  const [recurrenceOccurrences, setRecurrenceOccurrences] = React.useState<number>(4);
+  const [excludedDates, setExcludedDates] = React.useState<string[]>([]);
+  const [recurringPreview, setRecurringPreview] = React.useState<{
+    dates: Array<{
+      occurrenceIndex: number;
+      bookingDate: string;
+      startTime: string;
+      endTime: string;
+      isAvailable: boolean;
+      conflictMessage?: string;
+      baseRentalFee: number;
+      securityDeposit: number;
+      estimatedTotal: number;
+    }>;
+    totalBaseRentalFee: number;
+    totalSecurityDeposit: number;
+    combinedEstimatedTotal: number;
+  } | null>(null);
+  const [recurringPreviewLoading, setRecurringPreviewLoading] = React.useState(false);
+  const [recurringPreviewError, setRecurringPreviewError] = React.useState<string | null>(null);
   const [multiSlots, setMultiSlots] = React.useState<
     Array<{ id: string; hallId: string; bookingDate: string; startTime: string; endTime: string }>
   >(() => [
@@ -250,6 +274,70 @@ export function StandaloneBookingForm({
     };
   }, [bookingMode, formData.hallId, formData.bookingDate, requesterEmail, user]);
 
+  // Reset excluded dates when switching to recurring mode or changing params
+
+  // Live availability preview for recurring schedule
+  React.useEffect(() => {
+    if (
+      bookingMode !== 'RECURRING' ||
+      !formData.hallId ||
+      !formData.bookingDate ||
+      !formData.startTime ||
+      !formData.endTime ||
+      formData.endTime <= formData.startTime
+    ) {
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      setRecurringPreviewLoading(true);
+      try {
+        const res = await fetch('/api/recurring-bookings/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hallId: formData.hallId,
+            frequency: recurrenceFrequency,
+            startDate: formData.bookingDate,
+            startTime: formData.startTime,
+            endTime: formData.endTime,
+            occurrences: recurrenceOccurrences,
+            excludedDates: [],
+          }),
+        });
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok) {
+          setRecurringPreview(null);
+          setRecurringPreviewError(data.error || 'Unable to preview recurring dates.');
+        } else {
+          setRecurringPreview(data.preview);
+          setRecurringPreviewError(null);
+        }
+      } catch {
+        if (active) {
+          setRecurringPreviewError('Network error while checking recurring date availability.');
+        }
+      } finally {
+        if (active) setRecurringPreviewLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    bookingMode,
+    formData.hallId,
+    formData.bookingDate,
+    formData.startTime,
+    formData.endTime,
+    recurrenceFrequency,
+    recurrenceOccurrences,
+  ]);
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
@@ -286,7 +374,7 @@ export function StandaloneBookingForm({
     } else if (Number(formData.expectedAttendees) > effectiveCapacityLimit) {
       errors.expectedAttendees = `Exceeds maximum occupancy limit of ${effectiveCapacityLimit} guests`;
     }
-    if (bookingMode === 'SINGLE') {
+    if (bookingMode === 'SINGLE' || bookingMode === 'RECURRING') {
       if (!formData.bookingDate) {
         errors.bookingDate = 'Event date is required';
       } else if (formData.bookingDate < getAppTodayDateString()) {
@@ -294,6 +382,17 @@ export function StandaloneBookingForm({
       }
       if (!formData.endTime || formData.endTime <= formData.startTime) {
         errors.endTime = 'End time must be after start time';
+      }
+    }
+    if (bookingMode === 'RECURRING' && recurringPreview) {
+      const includedDates = recurringPreview.dates.filter(
+        (d) => !excludedDates.includes(d.bookingDate)
+      );
+      if (includedDates.length < 2) {
+        errors.bookingDate = 'Please keep at least 2 dates in your recurring schedule.';
+      } else if (includedDates.some((d) => !d.isAvailable)) {
+        errors.bookingDate =
+          'One or more selected dates have a conflict. Please uncheck conflicting dates or choose another time.';
       }
     }
     if (!formData.agreeToTerms) {
@@ -307,6 +406,40 @@ export function StandaloneBookingForm({
 
     setIsSubmitting(true);
     try {
+      if (bookingMode === 'RECURRING') {
+        const res = await fetch('/api/recurring-bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hallId: formData.hallId,
+            requesterName,
+            requesterEmail,
+            requesterPhone,
+            requesterOrg,
+            eventName: formData.eventName,
+            eventType: formData.eventType,
+            expectedAttendees: Number(formData.expectedAttendees),
+            frequency: recurrenceFrequency,
+            startDate: formData.bookingDate,
+            startTime: formData.startTime,
+            endTime: formData.endTime,
+            occurrences: recurrenceOccurrences,
+            excludedDates,
+            specialRequests: formData.specialRequests,
+            agreeToTerms: formData.agreeToTerms,
+            marketingOptIn: formData.marketingOptIn,
+            documents,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setSubmitError(data.error || 'Unable to submit recurring booking schedule.');
+          return;
+        }
+        router.push(`/track?ref=${encodeURIComponent(data.series.seriesReference)}`);
+        return;
+      }
+
       if (bookingMode === 'MULTI') {
         const res = await fetch('/api/multi-bookings', {
           method: 'POST',
@@ -351,6 +484,8 @@ export function StandaloneBookingForm({
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
           roomLayout,
+          setupMinutes,
+          cleanupMinutes,
           equipmentRequests: equipmentRequestsList,
           allowDuplicateBooking,
           documents,
@@ -513,7 +648,7 @@ export function StandaloneBookingForm({
             <Calendar className="w-4 h-4 text-[#1A3B2B]" />
             1. Select Venue &amp; Schedule ({tzLabel})
           </h2>
-          <div className="inline-flex rounded-md border border-[#D8CBB8] bg-[#FBF9F5] p-0.5 text-xs">
+          <div className="inline-flex flex-wrap rounded-md border border-[#D8CBB8] bg-[#FBF9F5] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setBookingMode('SINGLE')}
@@ -524,6 +659,21 @@ export function StandaloneBookingForm({
               }`}
             >
               Single Hall &amp; Date
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBookingMode('RECURRING');
+                setExcludedDates([]);
+              }}
+              className={`px-2.5 py-1 rounded font-semibold inline-flex items-center gap-1 transition-colors ${
+                bookingMode === 'RECURRING'
+                  ? 'bg-[#1A3B2B] text-white'
+                  : 'text-[#615B52] hover:text-[#1C1917]'
+              }`}
+            >
+              <Repeat className="w-3.5 h-3.5" />
+              Recurring Schedule
             </button>
             <button
               type="button"
@@ -540,7 +690,173 @@ export function StandaloneBookingForm({
           </div>
         </div>
 
-        {bookingMode === 'SINGLE' ? (
+        {bookingMode === 'RECURRING' ? (
+          <div className="space-y-4">
+            <p className="text-xs text-[#615B52]">
+              Ideal for community groups, weekly meetings, workshops, or monthly club sessions. All requested dates are grouped under one recurring series reference (`REC-...`) for staff review.
+            </p>
+
+            <Select
+              label="Community Hall"
+              name="hallId"
+              required
+              value={formData.hallId}
+              onChange={handleChange}
+              options={halls.map((h) => ({
+                value: h.id,
+                label: `${h.name} — ${h.neighborhood} (Cap. ${h.capacity}, ₹${h.hourlyRate}/hr)`,
+              }))}
+            />
+
+            {selectedHall && (
+              <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Hours:</strong> {selectedHall.operatingHours.open} – {selectedHall.operatingHours.close} •{' '}
+                  <strong>Max Capacity:</strong> {selectedHall.capacity} guests
+                </span>
+                <Link href={`/halls/${selectedHall.slug}`} className="text-[#1A3B2B] font-semibold hover:underline">
+                  Inspect full availability calendar →
+                </Link>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="lg:col-span-2">
+                <Select
+                  label="Repeat Frequency"
+                  name="recurrenceFrequency"
+                  value={recurrenceFrequency}
+                  onChange={(e) => setRecurrenceFrequency(e.target.value as RecurrenceFrequency)}
+                  options={[
+                    { value: 'WEEKLY', label: 'Weekly (Every 7 days)' },
+                    { value: 'BIWEEKLY', label: 'Biweekly (Every 14 days)' },
+                    { value: 'MONTHLY', label: 'Monthly (Same day each month)' },
+                  ]}
+                />
+              </div>
+              <Input
+                label="First Session Date"
+                name="bookingDate"
+                type="date"
+                min={getAppTodayDateString()}
+                required
+                value={formData.bookingDate}
+                onChange={handleChange}
+                error={formErrors.bookingDate}
+              />
+              <Input
+                label="Sessions (2–24)"
+                name="recurrenceOccurrences"
+                type="number"
+                min={2}
+                max={24}
+                required
+                value={recurrenceOccurrences}
+                onChange={(e) => {
+                  const val = Math.max(2, Math.min(24, Number(e.target.value) || 2));
+                  setRecurrenceOccurrences(val);
+                }}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label="Start"
+                  name="startTime"
+                  type="time"
+                  required
+                  value={formData.startTime}
+                  onChange={handleChange}
+                  error={formErrors.startTime}
+                />
+                <Input
+                  label="End"
+                  name="endTime"
+                  type="time"
+                  required
+                  value={formData.endTime}
+                  onChange={handleChange}
+                  error={formErrors.endTime}
+                />
+              </div>
+            </div>
+
+            {recurringPreviewError && (
+              <Alert variant="error" title="Schedule Preview Error" className="text-xs">
+                {recurringPreviewError}
+              </Alert>
+            )}
+
+            {recurringPreview && (
+              <div className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#1C1917]">
+                    Generated Dates Preview (
+                    {recurringPreview.dates.filter((d) => !excludedDates.includes(d.bookingDate)).length} of{' '}
+                    {recurringPreview.dates.length} selected)
+                  </span>
+                  {recurringPreviewLoading && (
+                    <span className="text-[11px] text-[#615B52]">Checking availability...</span>
+                  )}
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-[#E5DFD5] bg-white rounded border border-[#E5DFD5]">
+                  {recurringPreview.dates.map((item) => {
+                    const isExcluded = excludedDates.includes(item.bookingDate);
+                    const weekday = new Date(`${item.bookingDate}T00:00:00Z`).toLocaleDateString('en-US', {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      timeZone: 'UTC',
+                    });
+                    return (
+                      <label
+                        key={item.bookingDate}
+                        className={`flex items-center justify-between gap-3 px-3 py-2 text-xs cursor-pointer hover:bg-[#FBF9F5] ${
+                          isExcluded ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={!isExcluded}
+                            onChange={() => {
+                              setExcludedDates((prev) =>
+                                prev.includes(item.bookingDate)
+                                  ? prev.filter((d) => d !== item.bookingDate)
+                                  : [...prev, item.bookingDate]
+                              );
+                            }}
+                            className="h-3.5 w-3.5 rounded border-[#D8CBB8] text-[#1A3B2B] focus:ring-[#1A3B2B]"
+                          />
+                          <span className="font-semibold text-[#1C1917]">#{item.occurrenceIndex}</span>
+                          <span className="text-[#47433E]">{weekday}</span>
+                          <span className="text-[#615B52] font-mono text-[11px]">
+                            {item.startTime}–{item.endTime}
+                          </span>
+                        </span>
+                        <span className="shrink-0">
+                          {item.isAvailable ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EBF3EE] text-[#1A3B2B]">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Available
+                            </span>
+                          ) : (
+                            <span
+                              title={item.conflictMessage || 'Conflict detected'}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FEF3F2] text-[#B42318]"
+                            >
+                              <AlertCircle className="w-3 h-3" />
+                              Conflict (uncheck to skip)
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : bookingMode === 'SINGLE' ? (
           <>
             <Select
               label="Community Hall"
@@ -824,91 +1140,22 @@ export function StandaloneBookingForm({
         )}
       </div>
 
-      {/* Step 2B: Room Layout & Equipment Requests */}
+      {/* Step 2B: Room Layout, Setup/Cleanup Time & Equipment Requests */}
       {selectedHall && bookingMode === 'SINGLE' && (
-        <div className="space-y-4">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-[#1C1917] border-b border-[#E5DFD5] pb-2">
-            2b. Setup, Room Layout &amp; Equipment ({selectedHall.name})
-          </h2>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#47433E]">
-              Room Layout Preference
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {availableLayouts.map((layout) => {
-                const isSelected = roomLayout === layout.id;
-                return (
-                  <button
-                    key={layout.id}
-                    type="button"
-                    disabled={!layout.available}
-                    onClick={() => setRoomLayout(layout.id)}
-                    className={`p-3 rounded-md border text-left text-xs transition-colors ${
-                      !layout.available
-                        ? 'bg-[#F5F2EB] border-[#E5DFD5] text-[#8A8275] opacity-60 cursor-not-allowed'
-                        : isSelected
-                        ? 'bg-[#EBF3EE] border-[#1A3B2B] text-[#1A3B2B] ring-1 ring-[#1A3B2B]'
-                        : 'bg-[#FBF9F5] border-[#E5DFD5] text-[#1C1917] hover:border-[#1A3B2B]/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 font-bold">
-                      <span>{layout.label}</span>
-                      <span>{layout.fee > 0 ? `+₹${layout.fee}` : 'Included'}</span>
-                    </div>
-                    <p className="text-[11px] text-[#615B52] mt-1">
-                      {layout.available ? layout.description : layout.unavailableReason}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#47433E]">
-              Optional Equipment Requests
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {availableEquipment.map((eq) => (
-                <div
-                  key={eq.id}
-                  className={`p-3 rounded-md border flex items-center justify-between gap-3 text-xs ${
-                    eq.available
-                      ? 'bg-[#FBF9F5] border-[#E5DFD5]'
-                      : 'bg-[#F5F2EB] border-[#E5DFD5] opacity-65'
-                  }`}
-                >
-                  <div>
-                    <span className="font-bold text-[#1C1917] block">{eq.label}</span>
-                    {eq.available ? (
-                      <span className="text-[11px] text-[#615B52]">
-                        ₹{eq.unitRate} {eq.unitLabel} (Max {eq.maxQuantity})
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-[#B42318]">
-                        Unavailable: {eq.unavailableReason}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="number"
-                    min={0}
-                    max={eq.maxQuantity}
-                    disabled={!eq.available}
-                    aria-label={`${eq.label} quantity`}
-                    value={equipmentQuantities[eq.id] || 0}
-                    onChange={(e) => {
-                      const val = Math.max(0, Math.min(eq.maxQuantity, Number(e.target.value) || 0));
-                      setEquipmentQuantities((prev) => ({ ...prev, [eq.id]: val }));
-                    }}
-                    className="w-20 h-8 px-2 rounded border border-[#D8CBB8] bg-white text-xs text-right"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <SetupPlanningSection
+          hall={selectedHall}
+          roomLayout={roomLayout}
+          onRoomLayoutChange={setRoomLayout}
+          setupMinutes={setupMinutes}
+          onSetupMinutesChange={setSetupMinutes}
+          cleanupMinutes={cleanupMinutes}
+          onCleanupMinutesChange={setCleanupMinutes}
+          equipmentQuantities={equipmentQuantities}
+          onEquipmentQuantityChange={(id, qty) =>
+            setEquipmentQuantities((prev) => ({ ...prev, [id]: qty }))
+          }
+          heading={`2b. Setup, Room Layout & Equipment (${selectedHall.name})`}
+        />
       )}
 
       {/* Step 3: Contact Info */}
@@ -962,7 +1209,40 @@ export function StandaloneBookingForm({
         <DocumentUploadField documents={documents} onChange={setDocuments} />
       </div>
 
-      {bookingMode === 'MULTI' ? (
+      {bookingMode === 'RECURRING' && recurringPreview ? (() => {
+        const included = recurringPreview.dates.filter(
+          (d) => !excludedDates.includes(d.bookingDate)
+        );
+        const totalBase = included.reduce((s, d) => s + d.baseRentalFee, 0);
+        const totalDeposit = included.reduce((s, d) => s + d.securityDeposit, 0);
+        const totalEst = included.reduce((s, d) => s + d.estimatedTotal, 0);
+        return (
+          <div className="p-4 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1C1917]">
+              <span>
+                Combined Recurring Schedule Estimate ({included.length} Session{included.length === 1 ? '' : 's'})
+              </span>
+              <Link href="/legal/payment-terms" target="_blank" className="text-[#1A3B2B] underline font-semibold">
+                View Payment &amp; Refund Terms →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[#615B52]">
+              <div>
+                Combined Base Rental:{' '}
+                <strong className="text-[#1C1917]">₹{totalBase.toLocaleString('en-IN')}</strong>
+              </div>
+              <div>
+                Combined Security Deposit:{' '}
+                <strong className="text-[#1C1917]">₹{totalDeposit.toLocaleString('en-IN')}</strong>
+              </div>
+              <div>
+                Combined Est. Total:{' '}
+                <strong className="text-[#1A3B2B]">₹{totalEst.toLocaleString('en-IN')}</strong>
+              </div>
+            </div>
+          </div>
+        );
+      })() : bookingMode === 'MULTI' ? (
         <div className="p-4 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1C1917]">
             <span>Combined Multi-Hall &amp; Multi-Date Estimate ({multiSlots.length} Slots)</span>

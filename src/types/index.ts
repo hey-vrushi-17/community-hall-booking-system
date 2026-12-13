@@ -84,6 +84,54 @@ export type BookingPaymentStatus =
   | 'PARTIALLY_REFUNDED'
   | 'REFUNDED';
 
+export type DepositRefundStatus =
+  | 'NOT_PAID'
+  | 'HELD'
+  | 'PENDING_INSPECTION'
+  | 'INSPECTION_PASSED'
+  | 'PARTIALLY_RETURNED'
+  | 'RETURNED'
+  | 'FORFEITED';
+
+export interface DepositReturnRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  requiredDeposit: number;
+  returnedAmount: number;
+  deductionAmount: number;
+  refundStatus: DepositRefundStatus;
+  returnMethod: 'STRIPE_REFUND' | 'BANK_TRANSFER' | 'CASH_DESK';
+  referenceCode?: string | null;
+  notes?: string | null;
+  inspectionStatus?: DamageReportStatus | 'NOT_INSPECTED';
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface DepositTrackingSummary {
+  bookingId: string;
+  bookingReference: string;
+  requiredDeposit: number;
+  amountPaid: number;
+  depositCovered: number;
+  paymentStatus: BookingPaymentStatus;
+  paymentDeadline: string; // ISO 8601
+  isPastDeadline: boolean;
+  refundConditions: string[];
+  inspectionStatus: DamageReportStatus | 'NOT_INSPECTED';
+  inspectionDate?: string | null;
+  inspectionNotes?: string | null;
+  repairCost: number;
+  refundStatus: DepositRefundStatus;
+  returnedAmount: number;
+  deductionAmount: number;
+  returnedAt?: string | null;
+  returnMethod?: string | null;
+  returnReference?: string | null;
+  returnNotes?: string | null;
+}
+
 export interface BookingPaymentRecord {
   id: string;
   bookingId: string;
@@ -153,6 +201,15 @@ export interface Booking {
   eventType: string;
   expectedAttendees: number;
   specialRequests?: string | null;
+
+  // Event Setup Planning
+  roomLayout?: 'THEATER' | 'CLASSROOM' | 'BANQUET' | 'U_SHAPE' | 'OPEN_FLOOR' | null;
+  setupMinutes?: number;
+  cleanupMinutes?: number;
+  equipmentRequests?: Array<{
+    id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
+    quantity: number;
+  }>;
   
   // Schedule
   startTime: string; // ISO 8601
@@ -203,6 +260,8 @@ export interface AuditEvent {
     | 'CheckIn'
     | 'Feedback'
     | 'MultiBooking'
+    | 'RecurringBooking'
+    | 'BookingAmendment'
     | 'Backup'
     | 'DocumentTemplate'
     | 'StaffTask'
@@ -453,6 +512,114 @@ export interface MultiBookingGroup {
 
 
 
+export type RecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+
+export interface RecurringBookingItem {
+  bookingId: string;
+  referenceNumber: string;
+  occurrenceIndex: number;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  durationHours: number;
+  baseRentalFee: number;
+  securityDeposit: number;
+  estimatedTotal: number;
+  status?: BookingStatus;
+}
+
+export interface RecurringBookingConflictInfo {
+  bookingId: string;
+  referenceNumber: string;
+  occurrenceIndex: number;
+  bookingDate: string;
+  startTime: string;
+  endTime: string;
+  status: BookingStatus;
+  isAvailable: boolean;
+  conflictMessage?: string;
+  conflictingBookings: Array<{
+    id: string;
+    referenceNumber: string;
+    eventName: string;
+    startTime: string;
+    endTime: string;
+  }>;
+  conflictingMaintenance: Array<{
+    id: string;
+    title: string;
+    startTime: string;
+    endTime: string;
+  }>;
+}
+
+export interface RecurringBookingSeries {
+  id: string;
+  seriesReference: string;
+  userId?: string | null;
+  hallId: string;
+  hallName: string;
+  requesterName: string;
+  requesterEmail: string;
+  requesterPhone: string;
+  requesterOrg?: string;
+  eventName: string;
+  eventType: string;
+  expectedAttendees: number;
+  frequency: RecurrenceFrequency;
+  startDate: string;
+  startTime: string;
+  endTime: string;
+  occurrences: number;
+  specialRequests?: string;
+  items: RecurringBookingItem[];
+  totalBaseRentalFee: number;
+  totalSecurityDeposit: number;
+  combinedEstimatedTotal: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AmendmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface BookingAmendment {
+  id: string;
+  amendmentReference: string;
+  bookingId: string;
+  bookingReference: string;
+  hallId: string;
+  hallName: string;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  status: AmendmentStatus;
+  reason: string;
+  originalDate: string;
+  originalStartTime: string;
+  originalEndTime: string;
+  originalAttendees: number;
+  originalSpecialRequests?: string | null;
+  originalEstimatedTotal: number;
+  requestedDate: string;
+  requestedStartTime: string;
+  requestedEndTime: string;
+  requestedAttendees: number;
+  requestedRoomLayout?: string;
+  requestedEquipment?: Array<{ id: string; quantity: number }>;
+  requestedNotes?: string;
+  revisedBaseRentalFee: number;
+  revisedSetupAndEquipmentFee: number;
+  revisedSecurityDeposit: number;
+  revisedEstimatedTotal: number;
+  priceDifference: number;
+  feeLineItems: Array<{ label: string; amount: number }>;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  decisionNotes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BackupSnapshotPayload {
   version: string;
   generatedAt: string;
@@ -595,4 +762,98 @@ export interface VenueVerificationRecord {
   verifiedBy: string;
   verifiedAt: string;
   updatedAt: string;
+}
+
+export interface VenueAccessInstructions {
+  hallId: string;
+  arrivalDetails: string;
+  entryInstructions: string;
+  setupMinutesBefore: number;
+  teardownMinutesAfter: number;
+  setupNotes: string;
+  staffContactName: string;
+  staffContactRole: string;
+  staffContactPhone: string;
+  staffContactEmail: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
+export interface BookingVenueAccessPayload {
+  bookingId: string;
+  bookingReference: string;
+  hallId: string;
+  hallName: string;
+  hallAddress?: string;
+  setupOpensAt: string;
+  eventStartsAt: string;
+  eventEndsAt: string;
+  premisesClearBy: string;
+  instructions: VenueAccessInstructions;
+}
+
+export interface EventSetupSheetData {
+  bookingId: string;
+  referenceNumber: string;
+  hallId: string;
+  hallName: string;
+  hallAddress: string;
+  eventName: string;
+  eventType: string;
+  expectedAttendees: number;
+  requesterName: string;
+  requesterOrg?: string | null;
+  requesterPhone: string;
+  requesterEmail: string;
+  eventDate: string;
+  setupStartsAt: string;
+  eventWindow: string;
+  cleanupEndsAt: string;
+  setupMinutes: number;
+  cleanupMinutes: number;
+  roomLayoutLabel: string;
+  roomLayoutDescription: string;
+  equipmentChecklist: Array<{
+    id: string;
+    label: string;
+    quantity: number;
+    unitLabel: string;
+  }>;
+  specialRequests?: string | null;
+  decisionNotes?: string | null;
+  generatedAt: string;
+}
+
+export type OperationalChecklistCategory =
+  | 'OPENING'
+  | 'CLOSING'
+  | 'CLEANING'
+  | 'SAFETY'
+  | 'EQUIPMENT_RETURN';
+
+export interface OperationalChecklistItem {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  hallId: string;
+  category: OperationalChecklistCategory;
+  title: string;
+  isCompleted: boolean;
+  completedBy?: string | null;
+  completedAt?: string | null;
+  hasIssue: boolean;
+  issueNotes?: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperationalChecklistSummary {
+  total: number;
+  completed: number;
+  issuesCount: number;
+  byCategory: Record<
+    OperationalChecklistCategory,
+    { total: number; completed: number; issuesCount: number }
+  >;
 }

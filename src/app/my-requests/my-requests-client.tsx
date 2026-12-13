@@ -18,7 +18,13 @@ import {
   ArrowRight,
   Edit3,
   BellRing,
+  SlidersHorizontal,
 } from 'lucide-react';
+import { BookingAmendmentPanel } from '@/components/halls/booking-amendment-panel';
+import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
+import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-banner';
+import { VenueAccessCard } from '@/components/halls/venue-access-card';
+import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
 import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -78,6 +84,7 @@ export function MyRequestsClient() {
   const [modSubmitting, setModSubmitting] = React.useState(false);
   const [modError, setModError] = React.useState<string | null>(null);
   const [actionBanner, setActionBanner] = React.useState<string | null>(null);
+  const [amendTarget, setAmendTarget] = React.useState<Booking | null>(null);
   const [showWelcome, setShowWelcome] = React.useState(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('welcome') === '1';
@@ -880,7 +887,18 @@ export function MyRequestsClient() {
                           </Button>
                         </Link>
                       )}
-                      {(b.status === 'PENDING' || b.status === 'APPROVED') && (
+                      {b.status === 'APPROVED' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setAmendTarget(b)}
+                          className="text-xs gap-1 text-[#1A3B2B] border-[#1A3B2B]/40 hover:bg-[#EBF3EE]"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>Amend Booking</span>
+                        </Button>
+                      )}
+                      {b.status === 'PENDING' && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -955,6 +973,21 @@ export function MyRequestsClient() {
                     <div className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52]">
                       <strong className="text-[#1C1917]">Decision / Status Note:</strong> {b.decisionNotes}
                     </div>
+                  )}
+
+                  {(b.status === 'APPROVED' || b.status === 'PENDING') && (
+                    <ClosureRebookingBanner
+                      booking={b}
+                      defaultEmail={b.requesterEmail || currentUser?.email}
+                    />
+                  )}
+
+                  {b.status === 'APPROVED' && (
+                    <>
+                      <CalendarExportButtons booking={b} />
+                      <VenueAccessCard bookingId={b.id} bookingStatus={b.status} />
+                      <DepositTrackingCard bookingId={b.id} bookingReference={b.referenceNumber} />
+                    </>
                   )}
 
                   {b.status === 'APPROVED' && paymentsByBooking[b.id] && (() => {
@@ -1065,6 +1098,29 @@ export function MyRequestsClient() {
               </Button>
             </div>
           </div>
+        </Modal>
+
+        <Modal
+          isOpen={Boolean(amendTarget)}
+          onClose={() => setAmendTarget(null)}
+          title="Request Booking Amendment"
+          description={
+            amendTarget
+              ? `${amendTarget.referenceNumber} • ${amendTarget.hallName}`
+              : undefined
+          }
+        >
+          {amendTarget && (
+            <BookingAmendmentPanel
+              booking={amendTarget}
+              defaultEmail={amendTarget.requesterEmail || currentUser?.email}
+              onSubmitted={() => {
+                setActionBanner(
+                  `Amendment request submitted for ${amendTarget.referenceNumber}. Changes will apply once approved by staff.`
+                );
+              }}
+            />
+          )}
         </Modal>
 
         {/* Change / Cancellation Request Modal (Account) */}

@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import { getAllBookings } from '@/lib/services/booking-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
+import { getAllRecurringSeries } from '@/lib/services/recurring-booking-store';
+import { getAllBookingAmendments } from '@/lib/services/amendment-store';
 import { RequestQueueClient } from '@/components/admin/request-queue-client';
 
 export const metadata: Metadata = {
@@ -11,9 +13,11 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminQueuePage() {
-  const [bookings, halls] = await Promise.all([
+  const [bookings, halls, recurringSeries, amendments] = await Promise.all([
     getAllBookings(),
     getAllHallsAdmin(true),
+    getAllRecurringSeries(),
+    getAllBookingAmendments(),
   ]);
 
   return (
@@ -27,7 +31,12 @@ export default async function AdminQueuePage() {
         </p>
       </div>
 
-      <RequestQueueClient initialBookings={bookings} halls={halls} />
+      <RequestQueueClient
+        initialBookings={bookings}
+        halls={halls}
+        initialRecurringSeries={recurringSeries}
+        initialAmendments={amendments}
+      />
     </div>
   );
 }

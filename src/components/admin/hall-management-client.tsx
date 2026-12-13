@@ -16,8 +16,9 @@ import {
   IndianRupee,
   X,
   ExternalLink,
+  KeyRound,
 } from 'lucide-react';
-import { Hall } from '@/types';
+import { Hall, VenueAccessInstructions } from '@/types';
 import { Button } from '@/components/ui/button';
 
 interface HallManagementClientProps {
@@ -76,6 +77,12 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
   const [archiveTarget, setArchiveTarget] = React.useState<Hall | null>(null);
   const [archiving, setArchiving] = React.useState(false);
 
+  const [accessTarget, setAccessTarget] = React.useState<Hall | null>(null);
+  const [accessForm, setAccessForm] = React.useState<VenueAccessInstructions | null>(null);
+  const [accessLoading, setAccessLoading] = React.useState(false);
+  const [accessSaving, setAccessSaving] = React.useState(false);
+  const [accessError, setAccessError] = React.useState<string | null>(null);
+
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   React.useEffect(() => {
@@ -114,6 +121,60 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
     setFormData(defaultFormData);
     setErrorMsg(null);
     setIsModalOpen(true);
+  };
+
+  const openAccessModal = async (hall: Hall) => {
+    setAccessTarget(hall);
+    setAccessForm(null);
+    setAccessError(null);
+    setAccessLoading(true);
+    try {
+      const res = await fetch(`/api/admin/halls/${encodeURIComponent(hall.id)}/access`, {
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.access) {
+        setAccessError(data?.error || 'Failed to load venue access instructions.');
+      } else {
+        setAccessForm(data.access);
+      }
+    } catch {
+      setAccessError('Network error while loading venue access instructions.');
+    } finally {
+      setAccessLoading(false);
+    }
+  };
+
+  const handleSaveAccess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessTarget || !accessForm) return;
+    setAccessSaving(true);
+    setAccessError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/halls/${encodeURIComponent(accessTarget.id)}/access`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(accessForm),
+        }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAccessError(data?.error || 'Failed to save venue access instructions.');
+        return;
+      }
+      setFeedback({
+        type: 'success',
+        message: data?.message || `Venue access instructions saved for ${accessTarget.name}.`,
+      });
+      setAccessTarget(null);
+      setAccessForm(null);
+    } catch {
+      setAccessError('Network error while saving venue access instructions.');
+    } finally {
+      setAccessSaving(false);
+    }
   };
 
   const openEditModal = (hall: Hall) => {
@@ -486,6 +547,17 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => openAccessModal(hall)}
+                      className="h-8 text-xs flex items-center gap-1 text-[#1A3B2B] border-[#C6DFCE] bg-white hover:bg-[#EBF3EE]"
+                      title="Configure arrival details, entry instructions, setup times, and staff contact"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      Access
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => openEditModal(hall)}
                       className="h-8 text-xs flex items-center gap-1 text-[#1C1917] border-[#E5DFD5] bg-white hover:bg-[#F3F1ED]"
                     >
@@ -798,6 +870,220 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                 {archiving ? 'Updating...' : archiveTarget.isActive ? 'Confirm Archive' : 'Restore Facility'}
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {accessTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-[#E5DFD5] shadow-xl w-full max-w-2xl my-8 overflow-hidden">
+            <div className="px-6 py-4 bg-[#FBF9F5] border-b border-[#E5DFD5] flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-[#1C1917] flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-[#1A3B2B]" />
+                  <span>Venue Access Instructions</span>
+                </h2>
+                <p className="text-xs text-[#615B52] mt-0.5">
+                  {accessTarget.name} — Shown only to the relevant booker once approved.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccessTarget(null);
+                  setAccessForm(null);
+                }}
+                className="p-1.5 text-[#615B52] hover:text-[#1C1917] rounded-md hover:bg-[#F3F1ED]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {accessLoading ? (
+              <div className="p-8 text-center text-xs text-[#615B52]">
+                Loading hall access instructions...
+              </div>
+            ) : accessForm ? (
+              <form onSubmit={handleSaveAccess} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+                {accessError && (
+                  <div className="p-3 bg-[#FEF3F2] border border-[#FECDCA] rounded-md text-xs text-[#B42318] flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{accessError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                    Arrival Details *
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={accessForm.arrivalDetails}
+                    onChange={(e) =>
+                      setAccessForm({ ...accessForm, arrivalDetails: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                    Entry Instructions (Key Collection / Security / Access Code) *
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={accessForm.entryInstructions}
+                    onChange={(e) =>
+                      setAccessForm({ ...accessForm, entryInstructions: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Setup Lead Time (minutes before start) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={240}
+                      required
+                      value={accessForm.setupMinutesBefore}
+                      onChange={(e) =>
+                        setAccessForm({
+                          ...accessForm,
+                          setupMinutesBefore: Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Teardown Buffer (minutes after end) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={240}
+                      required
+                      value={accessForm.teardownMinutesAfter}
+                      onChange={(e) =>
+                        setAccessForm({
+                          ...accessForm,
+                          teardownMinutesAfter: Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                    Setup &amp; Teardown Notes
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={accessForm.setupNotes}
+                    onChange={(e) =>
+                      setAccessForm({ ...accessForm, setupNotes: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#E5DFD5]">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Staff Contact Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={accessForm.staffContactName}
+                      onChange={(e) =>
+                        setAccessForm({ ...accessForm, staffContactName: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Staff Role / Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={accessForm.staffContactRole}
+                      onChange={(e) =>
+                        setAccessForm({ ...accessForm, staffContactRole: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Staff Phone *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={accessForm.staffContactPhone}
+                      onChange={(e) =>
+                        setAccessForm({ ...accessForm, staffContactPhone: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1C1917] mb-1">
+                      Staff Email *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={accessForm.staffContactEmail}
+                      onChange={(e) =>
+                        setAccessForm({ ...accessForm, staffContactEmail: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD5] rounded-md focus:outline-none focus:ring-1 focus:ring-[#1A3B2B]"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-[#E5DFD5] flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setAccessTarget(null);
+                      setAccessForm(null);
+                    }}
+                    className="text-xs"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={accessSaving}
+                    className="bg-[#1A3B2B] hover:bg-[#142e22] text-white text-xs"
+                  >
+                    {accessSaving ? 'Saving...' : 'Save Access Instructions'}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="p-6 text-xs text-[#B42318]">
+                {accessError || 'Unable to load venue access instructions.'}
+              </div>
+            )}
           </div>
         </div>
       )}

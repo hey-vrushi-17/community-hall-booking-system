@@ -1,11 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { Search, Calendar, RotateCcw, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Calendar, RotateCcw, Download, ChevronLeft, ChevronRight, Printer, ClipboardCheck } from 'lucide-react';
 import { Booking, Hall } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { OperationalChecklistPanel } from '@/components/admin/operational-checklist-panel';
 import {
   formatDateInAppTz,
   formatTimeInAppTz,
@@ -32,6 +33,7 @@ export function BookingRecordsClient({
   const [toDate, setToDate] = React.useState('');
   const [page, setPage] = React.useState(1);
   const [inspectBooking, setInspectBooking] = React.useState<Booking | null>(null);
+  const [checklistBooking, setChecklistBooking] = React.useState<Booking | null>(null);
   const tzLabel = getTimezoneLabel();
 
   const filteredBookings = React.useMemo(() => {
@@ -345,14 +347,40 @@ export function BookingRecordsClient({
                       <Badge status={b.status} />
                     </td>
                     <td className="p-3.5 text-right whitespace-nowrap">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setInspectBooking(b)}
-                        className="text-xs"
-                      >
-                        View
-                      </Button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {b.status === 'APPROVED' && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setChecklistBooking(b)}
+                              className="text-xs gap-1"
+                              title="Open operational checklist (opening, closing, cleaning, safety, equipment return)"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              <span>Checklist</span>
+                            </Button>
+                            <a
+                              href={`/api/admin/bookings/${encodeURIComponent(b.id)}/setup-sheet`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#C6DFCE] bg-[#EBF3EE] text-[#1A3B2B] hover:bg-[#DCECE2] text-xs font-semibold transition-colors"
+                              title="Open printable staff setup sheet"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Setup Sheet</span>
+                            </a>
+                          </>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setInspectBooking(b)}
+                          className="text-xs"
+                        >
+                          View
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -451,6 +479,32 @@ export function BookingRecordsClient({
               </div>
             </div>
 
+            {(inspectBooking.roomLayout ||
+              typeof inspectBooking.setupMinutes === 'number' ||
+              (inspectBooking.equipmentRequests && inspectBooking.equipmentRequests.length > 0)) && (
+              <div className="border-t border-[#E5DFD5] pt-3 space-y-1.5">
+                <span className="text-[11px] font-semibold text-[#8A8275] uppercase block">
+                  Event Setup Plan
+                </span>
+                <div className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#1C1917] space-y-1">
+                  <div>
+                    <strong>Room Layout:</strong> {inspectBooking.roomLayout || 'Standard'} •{' '}
+                    <strong>Setup:</strong> {inspectBooking.setupMinutes ?? 30} mins •{' '}
+                    <strong>Cleanup:</strong> {inspectBooking.cleanupMinutes ?? 30} mins
+                  </div>
+                  {inspectBooking.equipmentRequests && inspectBooking.equipmentRequests.length > 0 && (
+                    <div className="text-[#615B52]">
+                      <strong>Equipment:</strong>{' '}
+                      {inspectBooking.equipmentRequests
+                        .filter((eq) => eq.quantity > 0)
+                        .map((eq) => `${eq.id} × ${eq.quantity}`)
+                        .join(', ')}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {inspectBooking.specialRequests && (
               <div className="border-t border-[#E5DFD5] pt-3">
                 <span className="text-[11px] font-semibold text-[#8A8275] uppercase block mb-1">
@@ -478,14 +532,39 @@ export function BookingRecordsClient({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[#E5DFD5] flex items-center justify-between">
+            <div className="pt-3 border-t border-[#E5DFD5] flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-[#8A8275]">
                 Submission logged on {formatDateInAppTz(inspectBooking.createdAt)}
               </span>
-              <Button variant="outline" size="sm" onClick={() => setInspectBooking(null)}>
-                Close Record
-              </Button>
+              <div className="flex items-center gap-2">
+                {inspectBooking.status === 'APPROVED' && (
+                  <a
+                    href={`/api/admin/bookings/${encodeURIComponent(inspectBooking.id)}/setup-sheet`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1A3B2B] text-white hover:bg-[#142e22] text-xs font-semibold transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print Setup Sheet</span>
+                  </a>
+                )}
+                <Button variant="outline" size="sm" onClick={() => setInspectBooking(null)}>
+                  Close Record
+                </Button>
+              </div>
             </div>
+          </div>
+        </Modal>
+      )}
+      {checklistBooking && (
+        <Modal
+          isOpen={Boolean(checklistBooking)}
+          onClose={() => setChecklistBooking(null)}
+          title={`Operational Checklist — ${checklistBooking.referenceNumber}`}
+          description={`${checklistBooking.eventName} (${checklistBooking.hallName || 'Facility'})`}
+        >
+          <div className="max-h-[75vh] overflow-y-auto pr-1">
+            <OperationalChecklistPanel fixedBookingId={checklistBooking.id} />
           </div>
         </Modal>
       )}

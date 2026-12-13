@@ -42,6 +42,13 @@ export interface DatabaseBookingRow {
   event_type: string;
   expected_attendees: number;
   special_requests: string | null;
+  room_layout?: 'THEATER' | 'CLASSROOM' | 'BANQUET' | 'U_SHAPE' | 'OPEN_FLOOR' | null;
+  setup_minutes?: number | null;
+  cleanup_minutes?: number | null;
+  equipment_requests?: Array<{
+    id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
+    quantity: number;
+  }> | null;
   start_time: string;
   end_time: string;
   status: BookingStatus;
@@ -133,6 +140,10 @@ export function mapBookingFromDb(row: DatabaseBookingRow, fallbackHallName?: str
     eventType: row.event_type,
     expectedAttendees: row.expected_attendees,
     specialRequests: row.special_requests,
+    roomLayout: row.room_layout ?? null,
+    setupMinutes: typeof row.setup_minutes === 'number' ? row.setup_minutes : 30,
+    cleanupMinutes: typeof row.cleanup_minutes === 'number' ? row.cleanup_minutes : 30,
+    equipmentRequests: Array.isArray(row.equipment_requests) ? row.equipment_requests : [],
     startTime: row.start_time,
     endTime: row.end_time,
     status: row.status,

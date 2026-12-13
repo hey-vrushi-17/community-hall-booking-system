@@ -408,6 +408,10 @@ class BookingDataStore {
         event_type: data.eventType,
         expected_attendees: Number(data.expectedAttendees),
         special_requests: data.specialRequests?.trim() || null,
+        room_layout: data.roomLayout || null,
+        setup_minutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
+        cleanup_minutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
+        equipment_requests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
         start_time: startDateTime,
         end_time: endDateTime,
         status: 'PENDING' as const,
@@ -484,6 +488,10 @@ class BookingDataStore {
         eventType: insertPayload.event_type,
         expectedAttendees: insertPayload.expected_attendees,
         specialRequests: insertPayload.special_requests,
+        roomLayout: insertPayload.room_layout,
+        setupMinutes: insertPayload.setup_minutes,
+        cleanupMinutes: insertPayload.cleanup_minutes,
+        equipmentRequests: insertPayload.equipment_requests,
         startTime: startDateTime,
         endTime: endDateTime,
         status: 'PENDING',
@@ -511,6 +519,10 @@ class BookingDataStore {
       eventType: data.eventType,
       expectedAttendees: Number(data.expectedAttendees),
       specialRequests: data.specialRequests?.trim() || null,
+      roomLayout: data.roomLayout || null,
+      setupMinutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
+      cleanupMinutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
+      equipmentRequests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
       startTime: startDateTime,
       endTime: endDateTime,
       status: 'PENDING',
@@ -796,6 +808,56 @@ class BookingDataStore {
     } finally {
       this.releaseHallLock(booking.hallId);
     }
+  }
+
+  public async applyApprovedAmendmentToBooking(params: {
+    bookingId: string;
+    startTime: string;
+    endTime: string;
+    expectedAttendees: number;
+    specialRequests: string | null;
+  }): Promise<{ success: boolean; booking?: Booking; error?: string }> {
+    const nowIso = new Date().toISOString();
+
+    if (isSupabaseConfigured()) {
+      const supabase = await getTrustedServerClient();
+      if (!supabase) {
+        return { success: false, error: 'Supabase client is unavailable.' };
+      }
+
+      const { data, error } = await supabase
+        .from('bookings')
+        .update({
+          start_time: params.startTime,
+          end_time: params.endTime,
+          expected_attendees: params.expectedAttendees,
+          special_requests: params.specialRequests,
+          updated_at: nowIso,
+        })
+        .eq('id', params.bookingId)
+        .select('*, halls(name)')
+        .single();
+
+      if (error || !data) {
+        return {
+          success: false,
+          error: `Failed to apply booking amendment in database: ${error?.message || 'Unknown error'}`,
+        };
+      }
+
+      return { success: true, booking: mapBookingFromDb(data as unknown as DatabaseBookingRow) };
+    }
+
+    const booking = this.bookings.find((b) => b.id === params.bookingId);
+    if (!booking) {
+      return { success: false, error: 'Booking not found.' };
+    }
+    booking.startTime = params.startTime;
+    booking.endTime = params.endTime;
+    booking.expectedAttendees = params.expectedAttendees;
+    booking.specialRequests = params.specialRequests;
+    booking.updatedAt = nowIso;
+    return { success: true, booking };
   }
 
   public async rejectBooking(
@@ -1824,3 +1886,6 @@ export const anonymizePiiForSubject = (params: {
   email?: string | null;
   bookingReference?: string | null;
 }) => bookingStore.anonymizePiiForSubject(params);
+export const applyApprovedAmendmentToBooking = (
+  params: Parameters<BookingDataStore['applyApprovedAmendmentToBooking']>[0]
+) => bookingStore.applyApprovedAmendmentToBooking(params);

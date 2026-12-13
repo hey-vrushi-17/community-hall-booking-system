@@ -26,6 +26,48 @@ import {
   LEGAL_DOCUMENTS,
   OPEN_SOURCE_PACKAGES,
 } from '../src/lib/config/compliance-config';
+import { generateRecurringDates } from '../src/lib/utils/recurrence';
+import {
+  createRecurringBookingApplication,
+  checkRecurringSeriesConflicts,
+  approveRecurringSeries,
+} from '../src/lib/services/recurring-booking-store';
+import {
+  createBookingAmendmentRequest,
+  approveBookingAmendment,
+  rejectBookingAmendment,
+} from '../src/lib/services/amendment-store';
+import { getBookingById } from '../src/lib/services/booking-store';
+import {
+  getDepositTrackingSummary,
+  recordDepositReturn,
+} from '../src/lib/services/deposit-service';
+import { createDamageReport } from '../src/lib/services/damage-report-store';
+import {
+  triggerEmergencyClosure,
+  getEmergencyClosureImpactForBooking,
+  submitClosureRebookingRequest,
+} from '../src/lib/services/emergency-closure-service';
+import {
+  getVenueAccessForHall,
+  upsertVenueAccessForHall,
+  getVenueAccessForAuthorizedBooking,
+} from '../src/lib/services/venue-access-service';
+import {
+  buildEventSetupSheetData,
+  generatePrintableSetupSheetHtml,
+} from '../src/lib/services/setup-sheet-service';
+import {
+  getOrInitChecklistForBooking,
+  updateChecklistItem,
+  addCustomChecklistItem,
+  computeChecklistSummary,
+} from '../src/lib/services/operational-checklist-service';
+import {
+  buildGoogleCalendarUrl,
+  buildOutlookCalendarUrl,
+  generateIcsContent,
+} from '../src/lib/utils/calendar-export';
 
 async function runVerification() {
   console.log('=== RUNNING CIVICSPACES SYSTEM VERIFICATION ===\n');
@@ -464,6 +506,569 @@ async function runVerification() {
       updatedIncident.status === 'NOTIFIED_AUTHORITY' &&
       Boolean(updatedIncident.authorityNotifiedAt),
     'Updating breach incident to NOTIFIED_AUTHORITY records notification timestamp'
+  );
+
+  // 20. Recurring Bookings: Date Generation, Per-Date Conflict Check, and Approval Blocking
+  const weeklyDates = generateRecurringDates('2027-01-04', 'WEEKLY', 3);
+  assert(
+    weeklyDates.join(',') === '2027-01-04,2027-01-11,2027-01-18',
+    'Weekly recurrence generates exact 7-day intervals'
+  );
+  const monthlyClamped = generateRecurringDates('2027-01-31', 'MONTHLY', 3);
+  assert(
+    monthlyClamped.join(',') === '2027-01-31,2027-02-28,2027-03-31',
+    'Monthly recurrence clamps end-of-month dates accurately'
+  );
+
+  const recurringSeries = await createRecurringBookingApplication(
+    {
+      hallId: 'hall-ndmc-babar-01',
+      requesterName: 'Neighborhood Civic Group',
+      requesterEmail: 'group@civic.example',
+      requesterPhone: '9811100222',
+      requesterOrg: 'Ward 4 Residents Association',
+      eventName: 'Weekly Community Sync',
+      eventType: 'Community Meeting',
+      expectedAttendees: 40,
+      frequency: 'WEEKLY',
+      startDate: '2026-12-21',
+      startTime: '10:00',
+      endTime: '12:00',
+      occurrences: 3,
+      agreeToTerms: true,
+    },
+    { allowPastDatesForTests: true }
+  );
+  assert(
+    recurringSeries.seriesReference.startsWith('REC-') && recurringSeries.items.length === 3,
+    'Recurring booking series creates REC- reference and 3 child occurrence bookings'
+  );
+
+  // Create and approve a conflicting booking on the 2nd occurrence date (2026-12-28)
+  const conflictingSingle = await createBookingRequest({
+    hallId: 'hall-ndmc-babar-01',
+    requesterName: 'Other Event',
+    requesterEmail: 'other@civic.example',
+    requesterPhone: '9811100333',
+    eventName: 'Annual Ward Assembly',
+    eventType: 'Community Meeting',
+    expectedAttendees: 60,
+    bookingDate: '2026-12-28',
+    startTime: '11:00',
+    endTime: '13:00',
+    agreeToTerms: true,
+    allowDuplicateBooking: true,
+    equipmentRequests: [],
+    documents: [],
+  });
+  await approveBookingWithConcurrencyCheck(
+    conflictingSingle.id,
+    'admin@civic.example',
+    'Approved single event'
+  );
+
+  const conflictReport = await checkRecurringSeriesConflicts(recurringSeries.id);
+  assert(
+    conflictReport &&
+      conflictReport.hasConflicts === true &&
+      conflictReport.conflictingPendingCount === 1 &&
+      conflictReport.conflicts[1].bookingDate === '2026-12-28' &&
+      conflictReport.conflicts[1].isAvailable === false,
+    'Staff conflict check identifies exact conflicting date in recurring series'
+  );
+
+  const strictApprove = await approveRecurringSeries({
+    seriesId: recurringSeries.id,
+    actorEmail: 'admin@civic.example',
+    skipConflicts: false,
+  });
+  assert(
+    strictApprove.success === false &&
+      strictApprove.conflictingDates &&
+      strictApprove.conflictingDates.length === 1,
+    'Full-series approval is blocked when any requested date has a conflict'
+  );
+
+  const partialApprove = await approveRecurringSeries({
+    seriesId: recurringSeries.id,
+    actorEmail: 'admin@civic.example',
+    skipConflicts: true,
+  });
+  assert(
+    partialApprove.success === true &&
+      partialApprove.approvedDates.length === 2 &&
+      partialApprove.skippedDates.length === 1,
+    'Approve-available-only mode approves 2 clear dates and skips 1 conflicting date'
+  );
+
+  // 21. Booking Amendments: Post-Approval Changes, Revised Price, and Staff Approval Gate
+  const amendBaseBooking = await createBookingRequest({
+    hallId: 'hall-ndmc-babar-01',
+    requesterName: 'Amendment Test User',
+    requesterEmail: 'amend@civic.example',
+    requesterPhone: '9811100444',
+    eventName: 'Civic Town Hall',
+    eventType: 'Community Meeting',
+    expectedAttendees: 50,
+    bookingDate: '2027-02-15',
+    startTime: '10:00',
+    endTime: '12:00',
+    agreeToTerms: true,
+    allowDuplicateBooking: true,
+    equipmentRequests: [],
+    documents: [],
+  });
+
+  const unapprovedAmendAttempt = await createBookingAmendmentRequest(
+    {
+      bookingId: amendBaseBooking.id,
+      requesterEmail: 'amend@civic.example',
+      reason: 'Need extra hour',
+      requestedDate: '2027-02-15',
+      requestedStartTime: '10:00',
+      requestedEndTime: '13:00',
+      requestedAttendees: 60,
+    },
+    { allowPastDatesForTests: true }
+  );
+  assert(
+    unapprovedAmendAttempt.success === false,
+    'Cannot request amendment before booking is approved'
+  );
+
+  await approveBookingWithConcurrencyCheck(
+    amendBaseBooking.id,
+    'admin@civic.example',
+    'Approved for town hall'
+  );
+
+  const amendReq = await createBookingAmendmentRequest(
+    {
+      bookingId: amendBaseBooking.id,
+      requesterEmail: 'amend@civic.example',
+      reason: 'Adding 1 hour, 20 guests, classroom setup, and tables',
+      requestedDate: '2027-02-15',
+      requestedStartTime: '10:00',
+      requestedEndTime: '13:00',
+      requestedAttendees: 70,
+      requestedRoomLayout: 'CLASSROOM',
+      requestedEquipment: [{ id: 'tables', quantity: 5 }],
+    },
+    { allowPastDatesForTests: true }
+  );
+  assert(
+    amendReq.success === true &&
+      amendReq.amendment &&
+      amendReq.amendment.status === 'PENDING' &&
+      amendReq.amendment.revisedEstimatedTotal > amendReq.amendment.originalEstimatedTotal &&
+      amendReq.amendment.priceDifference > 0,
+    'Approved booking amendment calculates higher revised price and stays PENDING'
+  );
+
+  const beforeApprovalBooking = await getBookingById(amendBaseBooking.id);
+  assert(
+    beforeApprovalBooking && beforeApprovalBooking.expectedAttendees === 50,
+    'Original booking remains unchanged until staff approves amendment'
+  );
+
+  const amendApproved = await approveBookingAmendment({
+    amendmentId: amendReq.amendment.id,
+    actorEmail: 'admin@civic.example',
+    decisionNotes: 'Approved revised schedule and setup',
+  });
+  assert(
+    amendApproved.success === true &&
+      amendApproved.amendment?.status === 'APPROVED' &&
+      amendApproved.booking?.expectedAttendees === 70 &&
+      amendApproved.booking?.specialRequests?.includes('CLASSROOM'),
+    'Staff approval applies amended times, attendance, and setup to the booking'
+  );
+
+  const secondAmend = await createBookingAmendmentRequest(
+    {
+      bookingId: amendBaseBooking.id,
+      requesterEmail: 'amend@civic.example',
+      reason: 'Extend further to 15:00',
+      requestedDate: '2027-02-15',
+      requestedStartTime: '10:00',
+      requestedEndTime: '15:00',
+      requestedAttendees: 80,
+    },
+    { allowPastDatesForTests: true }
+  );
+  const amendRejected = await rejectBookingAmendment({
+    amendmentId: secondAmend.amendment.id,
+    actorEmail: 'admin@civic.example',
+    decisionNotes: 'Staff unavailable for extended hours',
+  });
+  const afterRejectBooking = await getBookingById(amendBaseBooking.id);
+  assert(
+    amendRejected.success === true &&
+      amendRejected.amendment?.status === 'REJECTED' &&
+      afterRejectBooking?.expectedAttendees === 70,
+    'Declining an amendment leaves the booking unchanged'
+  );
+
+  // 22. Refundable Deposit Tracking: Required Deposit, Deadline, Inspection & Return
+  const depositBooking = await createBookingRequest({
+    hallId: 'hall-ndmc-babar-01',
+    requesterName: 'Deposit Tracker User',
+    requesterEmail: 'deposit@civic.example',
+    requesterPhone: '9811100555',
+    eventName: 'Community Cultural Night',
+    eventType: 'Cultural & Heritage Celebration',
+    expectedAttendees: 80,
+    bookingDate: '2026-11-05',
+    startTime: '10:00',
+    endTime: '14:00',
+    agreeToTerms: true,
+    allowDuplicateBooking: true,
+    equipmentRequests: [],
+    documents: [],
+  });
+  await approveBookingWithConcurrencyCheck(
+    depositBooking.id,
+    'admin@civic.example',
+    'Approved for cultural night'
+  );
+
+  const initialDepositSummary = await getDepositTrackingSummary(depositBooking);
+  assert(
+    initialDepositSummary.requiredDeposit > 0 &&
+      Boolean(initialDepositSummary.paymentDeadline) &&
+      initialDepositSummary.refundConditions.length >= 3 &&
+      initialDepositSummary.refundStatus === 'NOT_PAID',
+    'Deposit tracking summary exposes required deposit, payment deadline, refund conditions, and NOT_PAID status'
+  );
+
+  await createDamageReport({
+    bookingId: depositBooking.id,
+    inspectionStage: 'POST_EVENT',
+    inspectionDate: '2027-03-11',
+    status: 'PENALTY_ASSESSED',
+    damageDescription: 'Minor stage scuffing requiring cleaning',
+    repairCost: 200,
+    evidence: [],
+    inspectorEmail: 'inspector@civic.example',
+  });
+
+  const partialReturnAmount = Math.max(0, initialDepositSummary.requiredDeposit - 200);
+  const depositReturnRes = await recordDepositReturn({
+    bookingId: depositBooking.id,
+    returnedAmount: partialReturnAmount,
+    returnMethod: 'BANK_TRANSFER',
+    referenceCode: 'TXN-DEP-101',
+    notes: 'Deducted ₹200 for stage cleaning per inspection report',
+    actorEmail: 'admin@civic.example',
+  });
+
+  assert(
+    depositReturnRes.success === true &&
+      depositReturnRes.summary?.refundStatus === 'PARTIALLY_RETURNED' &&
+      depositReturnRes.summary?.deductionAmount === 200 &&
+      depositReturnRes.summary?.returnedAmount === partialReturnAmount &&
+      depositReturnRes.summary?.inspectionStatus === 'PENALTY_ASSESSED',
+    'Staff deposit return records partial return, deduction, and inspection status accurately'
+  );
+
+  // 23. Emergency Closure Handling: Identify Affected Bookings, Notify, and Rebook
+  const emergencyBooking = await createBookingRequest({
+    hallId: 'hall-ndmc-babar-01',
+    requesterName: 'Emergency Rebook User',
+    requesterEmail: 'emergency@civic.example',
+    requesterPhone: '9811100666',
+    eventName: 'Senior Citizens Meetup',
+    eventType: 'Community Meeting',
+    expectedAttendees: 60,
+    bookingDate: '2027-04-12',
+    startTime: '10:00',
+    endTime: '13:00',
+    agreeToTerms: true,
+    allowDuplicateBooking: true,
+    equipmentRequests: [],
+    documents: [],
+  });
+  await approveBookingWithConcurrencyCheck(
+    emergencyBooking.id,
+    'admin@civic.example',
+    'Approved before emergency'
+  );
+
+  const closureResult = await triggerEmergencyClosure(
+    {
+      hallId: 'hall-ndmc-babar-01',
+      title: 'Water Main Rupture',
+      reason: 'Emergency plumbing shutoff for safety.',
+      startTime: zonedLocalToUtcIso('2027-04-12', '08:00'),
+      endTime: zonedLocalToUtcIso('2027-04-12', '20:00'),
+    },
+    { id: 'admin-1', email: 'admin@civic.example' }
+  );
+  assert(
+    closureResult.success === true &&
+      closureResult.affectedBookings.some((b) => b.id === emergencyBooking.id),
+    'Emergency closure activates immediately and identifies affected bookings'
+  );
+
+  const closureImpact = await getEmergencyClosureImpactForBooking(emergencyBooking.id);
+  assert(
+    closureImpact.isClosed === true &&
+      Boolean(closureImpact.closure?.title.includes('Water Main Rupture')) &&
+      closureImpact.alternativeHalls.length > 0,
+    'Affected booking detects emergency closure and lists alternative venues with capacity'
+  );
+
+  const altHall = closureImpact.alternativeHalls[0];
+  const rebookRes = await submitClosureRebookingRequest(
+    {
+      bookingId: emergencyBooking.id,
+      requesterEmail: 'emergency@civic.example',
+      targetHallId: altHall.id,
+      requestedDate: '2027-04-12',
+      requestedStartTime: '10:00',
+      requestedEndTime: '13:00',
+      notes: 'Moving to alternative venue due to emergency closure',
+    },
+    { allowPastDatesForTests: true }
+  );
+  assert(
+    rebookRes.success === true &&
+      rebookRes.newBooking &&
+      rebookRes.newBooking.hallId === altHall.id &&
+      rebookRes.newBooking.status === 'PENDING',
+    'Affected user can submit a replacement booking at another venue'
+  );
+
+  // 16. Verify Venue Access Instructions (Approved + Relevant Booker Only)
+  const accessHall = SAMPLE_HALLS[0];
+  const pendingAccessBooking = await createBookingRequest({
+    hallId: accessHall.id,
+    userId: 'booker-user-1',
+    requesterName: 'Kavita Rao',
+    requesterEmail: 'kavita.rao@civic.example',
+    requesterPhone: '9845012345',
+    eventName: 'Community Literacy Drive',
+    eventType: 'Workshop',
+    expectedAttendees: 40,
+    bookingDate: '2027-06-15',
+    startTime: '10:00',
+    endTime: '13:00',
+  });
+
+  // Pending booking must NOT expose venue access instructions even to the owner
+  const pendingOwnerCheck = await getVenueAccessForAuthorizedBooking(
+    pendingAccessBooking,
+    accessHall,
+    { userId: 'booker-user-1', userEmail: 'kavita.rao@civic.example' }
+  );
+  assert(
+    pendingOwnerCheck.authorized === false && pendingOwnerCheck.status === 403,
+    'Pending booking must not reveal venue access instructions even to its owner'
+  );
+
+  // Approve the booking
+  const approvedAccessRes = await approveBookingWithConcurrencyCheck(
+    pendingAccessBooking.id,
+    'admin@civic.example',
+    'Approved for community drive'
+  );
+  const approvedAccessBooking = approvedAccessRes.booking;
+  assert(approvedAccessBooking?.status === 'APPROVED', 'Booking approved for venue access test');
+
+  // Unauthenticated / anonymous viewer must be denied
+  const anonCheck = await getVenueAccessForAuthorizedBooking(
+    approvedAccessBooking,
+    accessHall,
+    {}
+  );
+  assert(
+    anonCheck.authorized === false && anonCheck.status === 403,
+    'Unauthenticated viewer must be denied venue access instructions'
+  );
+
+  // Different user must be denied
+  const otherUserCheck = await getVenueAccessForAuthorizedBooking(
+    approvedAccessBooking,
+    accessHall,
+    { userId: 'other-user-999', userEmail: 'stranger@civic.example' }
+  );
+  assert(
+    otherUserCheck.authorized === false && otherUserCheck.status === 403,
+    'Unrelated user must be denied venue access instructions'
+  );
+
+  // Relevant booker (by userId or email) must receive hall-specific instructions & setup window
+  const ownerCheck = await getVenueAccessForAuthorizedBooking(
+    approvedAccessBooking,
+    accessHall,
+    { userId: 'booker-user-1', userEmail: 'kavita.rao@civic.example' }
+  );
+  assert(
+    ownerCheck.authorized === true &&
+      Boolean(ownerCheck.payload.instructions.arrivalDetails) &&
+      Boolean(ownerCheck.payload.instructions.entryInstructions) &&
+      Boolean(ownerCheck.payload.instructions.staffContactName) &&
+      new Date(ownerCheck.payload.setupOpensAt).getTime() <
+        new Date(approvedAccessBooking.startTime).getTime(),
+    'Relevant approved booker receives hall-specific arrival, entry, setup times, and staff contact'
+  );
+
+  // Admin can customize hall-specific venue access instructions
+  await upsertVenueAccessForHall(
+    accessHall,
+    {
+      arrivalDetails: 'Use East Civic Gate B and park in reserved organizer bays 1-4.',
+      entryInstructions: 'Collect smart keycard from Guard Booth B using code #7742.',
+      setupMinutesBefore: 60,
+      teardownMinutesAfter: 45,
+      setupNotes: 'Stage risers are stored in the side annex.',
+      staffContactName: 'Nandini Sharma',
+      staffContactRole: 'Chief Hall Warden',
+      staffContactPhone: '+91 80 2294 9900',
+      staffContactEmail: 'warden@civicspaces.gov.in',
+    },
+    { id: 'admin-1', email: 'admin@civic.example' }
+  );
+  const updatedHallAccess = await getVenueAccessForHall(accessHall);
+  assert(
+    updatedHallAccess.staffContactName === 'Nandini Sharma' &&
+      updatedHallAccess.setupMinutesBefore === 60,
+    'Admin update persists custom hall-specific venue access instructions'
+  );
+
+  // 17. Verify Event Setup Planning & Printable Staff Setup Sheet
+  const setupHall = SAMPLE_HALLS[1] || SAMPLE_HALLS[0];
+  const setupBooking = await createBookingRequest({
+    hallId: setupHall.id,
+    userId: 'setup-user-1',
+    requesterName: 'Arjun Mehta',
+    requesterEmail: 'arjun.mehta@civic.example',
+    requesterPhone: '9845099887',
+    eventName: 'Civic Hackathon & Town Hall',
+    eventType: 'Civic / Non-profit Workshop',
+    expectedAttendees: 45,
+    bookingDate: '2027-07-20',
+    startTime: '10:00',
+    endTime: '14:00',
+    roomLayout: 'U_SHAPE',
+    setupMinutes: 60,
+    cleanupMinutes: 45,
+    equipmentRequests: [
+      { id: 'tables', quantity: 6 },
+      { id: 'chairs', quantity: 40 },
+      { id: 'podium', quantity: 1 },
+    ],
+    specialRequests: 'Need power strips along the east wall.',
+  });
+
+  assert(
+    setupBooking.roomLayout === 'U_SHAPE' &&
+      setupBooking.setupMinutes === 60 &&
+      setupBooking.cleanupMinutes === 45 &&
+      Array.isArray(setupBooking.equipmentRequests) &&
+      setupBooking.equipmentRequests.length === 3,
+    'Booking persists room layout, setup/cleanup minutes, and equipment requests'
+  );
+
+  const approvedSetupRes = await approveBookingWithConcurrencyCheck(
+    setupBooking.id,
+    'admin@civic.example',
+    'Approved with U-Shape setup'
+  );
+  const setupSheet = buildEventSetupSheetData(approvedSetupRes.booking, setupHall);
+  const setupHtml = generatePrintableSetupSheetHtml(setupSheet);
+  assert(
+    setupSheet.setupMinutes === 60 &&
+      setupSheet.cleanupMinutes === 45 &&
+      setupSheet.roomLayoutLabel.includes('U-Shape') &&
+      setupSheet.equipmentChecklist.length === 3 &&
+      setupHtml.includes('Staff Setup Sheet') &&
+      setupHtml.includes('Folding Tables') &&
+      setupHtml.includes('window.print()'),
+    'Printable staff setup sheet renders layout, setup/cleanup timeline, and equipment checklist'
+  );
+
+  // 18. Verify Operational Checklists (Opening, Closing, Cleaning, Safety, Equipment Return)
+  const checklistItems = await getOrInitChecklistForBooking(approvedSetupRes.booking);
+  const checklistSummary0 = computeChecklistSummary(checklistItems);
+  assert(
+    checklistSummary0.byCategory.OPENING.total > 0 &&
+      checklistSummary0.byCategory.CLOSING.total > 0 &&
+      checklistSummary0.byCategory.CLEANING.total > 0 &&
+      checklistSummary0.byCategory.SAFETY.total > 0 &&
+      checklistSummary0.byCategory.EQUIPMENT_RETURN.total > 0 &&
+      checklistItems.some((i) => i.category === 'EQUIPMENT_RETURN' && i.title.includes('tables')),
+    'Operational checklist initializes all 5 categories and booking-specific equipment return tasks'
+  );
+
+  const firstItem = checklistItems[0];
+  const completedItem = await updateChecklistItem(
+    approvedSetupRes.booking,
+    firstItem.id,
+    { isCompleted: true },
+    { id: 'staff-1', email: 'caretaker@civic.example' }
+  );
+  assert(
+    completedItem?.isCompleted === true && completedItem?.completedBy === 'caretaker@civic.example',
+    'Staff can mark checklist task complete'
+  );
+
+  const equipItem = checklistItems.find((i) => i.category === 'EQUIPMENT_RETURN');
+  const issueItem = await updateChecklistItem(
+    approvedSetupRes.booking,
+    equipItem.id,
+    { hasIssue: true, issueNotes: 'One folding table leg latch damaged during teardown' },
+    { id: 'staff-1', email: 'caretaker@civic.example' }
+  );
+  assert(
+    issueItem?.hasIssue === true &&
+      issueItem?.bookingId === approvedSetupRes.booking.id &&
+      issueItem?.issueNotes?.includes('folding table'),
+    'Staff can note operational issues linked to the booking'
+  );
+
+  const customItem = await addCustomChecklistItem(
+    approvedSetupRes.booking,
+    { category: 'SAFETY', title: 'Verify backup generator transfer switch' },
+    { id: 'staff-1', email: 'caretaker@civic.example' }
+  );
+  assert(
+    customItem.category === 'SAFETY' && customItem.bookingId === approvedSetupRes.booking.id,
+    'Staff can add custom operational checklist tasks linked to the booking'
+  );
+
+  // 19. Verify Booking Calendar Export (Google, Outlook, .ics)
+  const calBooking = approvedSetupRes.booking;
+  const calAddress = setupHall.address;
+  const googleCalUrl = buildGoogleCalendarUrl(calBooking, calAddress);
+  const outlookCalUrl = buildOutlookCalendarUrl(calBooking, calAddress);
+  const icsText = generateIcsContent(calBooking, calAddress);
+
+  assert(
+    googleCalUrl.includes('calendar.google.com/calendar/render') &&
+      googleCalUrl.includes('20270720T100000') &&
+      googleCalUrl.includes('Asia%2FKolkata') &&
+      googleCalUrl.includes(encodeURIComponent(calBooking.referenceNumber)),
+    'Google Calendar URL includes local Asia/Kolkata time, venue address, and booking reference'
+  );
+
+  const parsedOutlook = new URL(outlookCalUrl);
+  assert(
+    outlookCalUrl.includes('outlook.live.com/calendar') &&
+      (parsedOutlook.searchParams.get('subject') || '').includes(calBooking.referenceNumber) &&
+      (parsedOutlook.searchParams.get('location') || '').includes(calAddress) &&
+      Boolean(parsedOutlook.searchParams.get('startdt')) &&
+      Boolean(parsedOutlook.searchParams.get('enddt')),
+    'Outlook Calendar URL includes booking reference and venue address'
+  );
+
+  assert(
+    icsText.includes('BEGIN:VCALENDAR') &&
+      icsText.includes('BEGIN:VEVENT') &&
+      icsText.includes(`UID:${calBooking.referenceNumber}@civicspaces.local`) &&
+      icsText.includes('STATUS:CONFIRMED') &&
+      icsText.includes(calBooking.referenceNumber),
+    'ICS calendar file includes valid VEVENT, booking reference, and venue details'
   );
 
   console.log(`\n========================================`);
