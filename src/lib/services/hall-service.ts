@@ -4,6 +4,10 @@ import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabas
 import { createPublicClient, getTrustedServerClient } from '@/lib/supabase/server';
 import { mapHallFromDb, DatabaseHallRow } from '@/lib/supabase/types';
 import { matchesDistrictFilter } from '@/lib/utils/districts';
+import {
+  deriveDefaultAccessibilityForHall,
+  matchesAccessibilityNeeds,
+} from '@/lib/utils/accessibility';
 
 export class DatabaseSetupError extends Error {
   public readonly code: string;
@@ -135,6 +139,12 @@ function filterHallsInMemory(halls: Hall[], filters?: HallFilters): Hall[] {
     );
   }
 
+  if (filters.accessibilityNeeds && filters.accessibilityNeeds.length > 0) {
+    results = results.filter((hall) =>
+      matchesAccessibilityNeeds(hall, filters.accessibilityNeeds!)
+    );
+  }
+
   return results;
 }
 
@@ -170,7 +180,11 @@ export async function getAllHalls(filters?: HallFilters): Promise<Hall[]> {
     }
 
     const results = ((data || []) as unknown as DatabaseHallRow[]).map(mapHallFromDb);
-    return filterHallsInMemory(results, { search: filters?.search, amenities: filters?.amenities });
+    return filterHallsInMemory(results, {
+      search: filters?.search,
+      amenities: filters?.amenities,
+      accessibilityNeeds: filters?.accessibilityNeeds,
+    });
   }
 
   return filterHallsInMemory(
@@ -345,6 +359,15 @@ export async function createHall(data: Partial<Hall>, actor?: ActorInfo): Promis
       close: '22:00',
       days: 'Monday through Sunday',
     },
+    accessibility:
+      data.accessibility ||
+      deriveDefaultAccessibilityForHall({
+        id,
+        name: data.name?.trim() || 'Community Facility',
+        amenities: Array.isArray(data.amenities) ? data.amenities : [],
+        description: data.description?.trim() || '',
+        capacity: Number(data.capacity) || 100,
+      }),
   };
 
   if (isSupabaseConfigured()) {
@@ -372,6 +395,7 @@ export async function createHall(data: Partial<Hall>, actor?: ActorInfo): Promis
         is_active: newHall.isActive,
         rules_and_policies: newHall.rulesAndPolicies,
         operating_hours: newHall.operatingHours,
+        accessibility_details: newHall.accessibility,
       })
       .select('*')
       .single();
@@ -430,6 +454,7 @@ export async function updateHall(
     if (updates.isActive !== undefined) payload.is_active = updates.isActive;
     if (updates.rulesAndPolicies !== undefined) payload.rules_and_policies = updates.rulesAndPolicies;
     if (updates.operatingHours !== undefined) payload.operating_hours = updates.operatingHours;
+    if (updates.accessibility !== undefined) payload.accessibility_details = updates.accessibility;
 
     const { data, error } = await supabase
       .from('halls')

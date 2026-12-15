@@ -1,5 +1,12 @@
 import nodemailer from 'nodemailer';
-import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
+import {
+  Booking,
+  BookingPaymentRecord,
+  DamageReport,
+  Hall,
+  SupportTicket,
+  WaitlistEntry,
+} from '@/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import {
   buildBookingReceiptData,
@@ -7,6 +14,13 @@ import {
   getSecureReceiptUrl,
 } from '@/lib/services/receipt-service';
 import { getVenueAccessForHall } from '@/lib/services/venue-access-service';
+import { AppLanguage } from '@/lib/i18n/language-context';
+import {
+  getBookingEmailCopy,
+  normalizeLanguage,
+  PAYMENT_INSTRUCTIONS,
+} from '@/lib/i18n/notices';
+import { deliverWithOutbox } from '@/lib/services/notification-outbox';
 
 export type BookingEmailEvent =
   | 'SUBMITTED'
@@ -36,105 +50,77 @@ function getStatusPageUrl(referenceNumber: string): string {
   return `${base}/track?ref=${encodeURIComponent(referenceNumber)}`;
 }
 
-function buildBookingEmailContent(
+export function buildBookingEmailContent(
   event: BookingEmailEvent,
   booking: Booking,
-  decisionNotes?: string
+  decisionNotes?: string,
+  language?: AppLanguage
 ): { subject: string; text: string; html: string } {
+  const lang = normalizeLanguage(language || booking.preferredLanguage);
   const statusUrl = getStatusPageUrl(booking.referenceNumber);
   const dateStr = formatDateInAppTz(booking.startTime);
   const timeRange = `${formatTimeInAppTz(booking.startTime)} – ${formatTimeInAppTz(booking.endTime)} (${getTimezoneLabel()})`;
   const noteText = decisionNotes?.trim() || booking.decisionNotes?.trim() || '';
 
-  const copyByEvent: Record<
-    BookingEmailEvent,
-    { subjectPrefix: string; heading: string; intro: string; badgeText: string; badgeColor: string }
-  > = {
-    SUBMITTED: {
-      subjectPrefix: 'Booking Request Received',
-      heading: 'Your Booking Request Has Been Received',
-      intro:
-        'Thank you for submitting your community hall reservation request. Your request is currently PENDING administrative review and does not block the date until approved.',
-      badgeText: 'PENDING REVIEW',
-      badgeColor: '#B45309',
-    },
-    APPROVED: {
-      subjectPrefix: 'Booking Request Approved',
-      heading: 'Your Booking Request Has Been Approved',
-      intro:
-        'Good news! Municipal facility staff have approved your community hall reservation request. Your date and time slot are now confirmed on the schedule.',
-      badgeText: 'APPROVED',
-      badgeColor: '#1A3B2B',
-    },
-    DECLINED: {
-      subjectPrefix: 'Booking Request Declined',
-      heading: 'Your Booking Request Was Declined',
-      intro:
-        'Municipal facility staff have reviewed and declined your community hall reservation request. Please review the staff notes below for details.',
-      badgeText: 'DECLINED',
-      badgeColor: '#B42318',
-    },
-    CHANGES_REQUESTED: {
-      subjectPrefix: 'Changes Requested for Booking',
-      heading: 'Staff Requested Changes to Your Booking Request',
-      intro:
-        'Municipal facility staff have reviewed your request and asked for changes or additional details before a final decision can be made.',
-      badgeText: 'CHANGES REQUESTED',
-      badgeColor: '#C85A32',
-    },
+  const badgeColors: Record<BookingEmailEvent, string> = {
+    SUBMITTED: '#B45309',
+    APPROVED: '#1A3B2B',
+    DECLINED: '#B42318',
+    CHANGES_REQUESTED: '#C85A32',
   };
 
-  const meta = copyByEvent[event];
-  const subject = `${meta.subjectPrefix} — ${booking.referenceNumber} (${booking.hallName})`;
+  const copy = getBookingEmailCopy(event, lang);
+  const badgeColor = badgeColors[event];
+  const subject = `${copy.subjectPrefix} — ${booking.referenceNumber} (${booking.hallName})`;
 
   const textLines = [
-    `Hello ${booking.requesterName},`,
+    `${copy.helloLabel} ${booking.requesterName},`,
     '',
-    meta.intro,
+    copy.intro,
     '',
-    `Request Reference: ${booking.referenceNumber}`,
-    `Venue: ${booking.hallName}`,
-    `Event: ${booking.eventName}`,
-    `Date: ${dateStr}`,
-    `Time: ${timeRange}`,
-    ...(noteText ? ['', `Staff Notes: ${noteText}`] : []),
+    `${copy.refLabel}: ${booking.referenceNumber}`,
+    `${copy.venueLabel}: ${booking.hallName}`,
+    `${copy.eventLabel}: ${booking.eventName}`,
+    `${copy.dateLabel}: ${dateStr}`,
+    `${copy.timeLabel}: ${timeRange}`,
+    ...(noteText ? ['', `${copy.staffNotesLabel}: ${noteText}`] : []),
     '',
-    `Check Request Status: ${statusUrl}`,
+    `${copy.viewStatusLabel}: ${statusUrl}`,
     '',
-    '— CivicSpaces Municipal Facilities Division',
+    copy.footerLabel,
   ];
 
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
       <div style="margin-bottom: 16px;">
-        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: ${meta.badgeColor}; color: #FFFFFF; font-size: 11px; font-weight: bold; letter-spacing: 0.05em;">
-          ${meta.badgeText}
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: ${badgeColor}; color: #FFFFFF; font-size: 11px; font-weight: bold; letter-spacing: 0.05em;">
+          ${escapeHtml(copy.badgeText)}
         </span>
       </div>
-      <h2 style="margin: 0 0 12px; font-size: 20px; color: #1C1917;">${escapeHtml(meta.heading)}</h2>
+      <h2 style="margin: 0 0 12px; font-size: 20px; color: #1C1917;">${escapeHtml(copy.heading)}</h2>
       <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #4D4841;">
-        Hello ${escapeHtml(booking.requesterName)},<br/><br/>
-        ${escapeHtml(meta.intro)}
+        ${escapeHtml(copy.helloLabel)} ${escapeHtml(booking.requesterName)},<br/><br/>
+        ${escapeHtml(copy.intro)}
       </p>
       <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 16px; margin-bottom: 18px; font-size: 13px;">
-        <p style="margin: 0 0 6px;"><strong>Reference Number:</strong> <code style="background: #F3EFE8; padding: 2px 6px; border-radius: 4px;">${escapeHtml(booking.referenceNumber)}</code></p>
-        <p style="margin: 0 0 6px;"><strong>Venue:</strong> ${escapeHtml(booking.hallName || 'Community Hall')}</p>
-        <p style="margin: 0 0 6px;"><strong>Event:</strong> ${escapeHtml(booking.eventName)}</p>
-        <p style="margin: 0 0 6px;"><strong>Date:</strong> ${escapeHtml(dateStr)}</p>
-        <p style="margin: 0;"><strong>Time:</strong> ${escapeHtml(timeRange)}</p>
+        <p style="margin: 0 0 6px;"><strong>${escapeHtml(copy.refLabel)}:</strong> <code style="background: #F3EFE8; padding: 2px 6px; border-radius: 4px;">${escapeHtml(booking.referenceNumber)}</code></p>
+        <p style="margin: 0 0 6px;"><strong>${escapeHtml(copy.venueLabel)}:</strong> ${escapeHtml(booking.hallName || 'Community Hall')}</p>
+        <p style="margin: 0 0 6px;"><strong>${escapeHtml(copy.eventLabel)}:</strong> ${escapeHtml(booking.eventName)}</p>
+        <p style="margin: 0 0 6px;"><strong>${escapeHtml(copy.dateLabel)}:</strong> ${escapeHtml(dateStr)}</p>
+        <p style="margin: 0;"><strong>${escapeHtml(copy.timeLabel)}:</strong> ${escapeHtml(timeRange)}</p>
         ${
           noteText
-            ? `<p style="margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #E5DFD5;"><strong>Staff Notes:</strong><br/>${escapeHtml(noteText)}</p>`
+            ? `<p style="margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #E5DFD5;"><strong>${escapeHtml(copy.staffNotesLabel)}:</strong><br/>${escapeHtml(noteText)}</p>`
             : ''
         }
       </div>
       <div style="margin-bottom: 20px;">
         <a href="${escapeHtml(statusUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-size: 13px; font-weight: bold;">
-          View Request Status
+          ${escapeHtml(copy.viewStatusLabel)}
         </a>
       </div>
       <p style="margin: 0; font-size: 11px; color: #8A8275;">
-        If the button does not work, copy and paste this link: ${escapeHtml(statusUrl)}
+        ${escapeHtml(statusUrl)}
       </p>
     </div>
   `.trim();
@@ -153,84 +139,106 @@ function buildBookingEmailContent(
 export async function sendBookingNotificationEmail(
   event: BookingEmailEvent,
   booking: Booking,
-  decisionNotes?: string
+  decisionNotes?: string,
+  language?: AppLanguage
 ): Promise<EmailDispatchResult> {
   if (!booking.requesterEmail) {
     return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
   }
 
-  const { subject, text, html } = buildBookingEmailContent(event, booking, decisionNotes);
-  const fromAddress =
+  // Strictly enforce status invariants before dispatching approval/rejection emails
+  if (event === 'APPROVED' && booking.status !== 'APPROVED') {
+    return { sent: false, reason: 'BOOKING_NOT_APPROVED' };
+  }
+  if (event === 'DECLINED' && booking.status !== 'REJECTED') {
+    return { sent: false, reason: 'BOOKING_NOT_REJECTED' };
+  }
+
+  const { subject, text, html } = buildBookingEmailContent(
+    event,
+    booking,
+    decisionNotes,
+    language
+  );
+
+  const supportReplyTo =
+    process.env.SUPPORT_REPLY_TO_EMAIL?.trim() ||
     process.env.EMAIL_FROM?.trim() ||
-    process.env.SMTP_USER?.trim() ||
-    'CivicSpaces <noreply@civicspaces.local>';
+    null;
 
-  const resendApiKey = process.env.RESEND_API_KEY?.trim();
-  if (resendApiKey) {
-    try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [booking.requesterEmail],
-          subject,
-          text,
-          html,
-        }),
-      });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        console.error('Resend email error:', res.status, body);
-        return { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
-      }
-      return { sent: true, provider: 'resend' };
-    } catch (err) {
-      console.error('Resend email exception:', err);
-      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
-    }
-  }
+  return deliverWithOutbox({
+    eventKey: `booking:${booking.id}:${event}`,
+    eventType: `BOOKING_${event}`,
+    bookingId: booking.id,
+    to: booking.requesterEmail,
+    replyTo: supportReplyTo,
+    subject,
+    text,
+    html,
+  });
+}
 
-  const smtpHost = process.env.SMTP_HOST?.trim();
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS;
-  const smtpPort = Number(process.env.SMTP_PORT || '587');
-  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+export async function sendAdminNewBookingNoticeEmail(
+  booking: Booking,
+  hall?: Hall | null
+): Promise<EmailDispatchResult> {
+  const adminRecipient =
+    process.env.ADMIN_NOTIFICATION_EMAIL?.trim() || 'vrushijain1008@gmail.com';
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const queueUrl = `${base}/admin/queue`;
+  const hallName = hall?.name || booking.hallName || 'Community Hall';
+  const dateStr = formatDateInAppTz(booking.startTime);
+  const timeRange = `${formatTimeInAppTz(booking.startTime)} – ${formatTimeInAppTz(
+    booking.endTime
+  )} (${getTimezoneLabel()})`;
 
-  if (smtpHost && smtpUser && smtpPass) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpSecure,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-      });
-      await transporter.sendMail({
-        from: fromAddress,
-        to: booking.requesterEmail,
-        subject,
-        text,
-        html,
-      });
-      return { sent: true, provider: 'smtp' };
-    } catch (err) {
-      console.error('SMTP email exception:', err);
-      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
-    }
-  }
+  const subject = `New Booking Request (${booking.referenceNumber}) — ${hallName}`;
+  const text = [
+    'A new community hall booking request has been submitted for review.',
+    '',
+    `Request Reference: ${booking.referenceNumber}`,
+    `Hall: ${hallName}`,
+    `Event: ${booking.eventName} (${booking.eventType})`,
+    `Date: ${dateStr}`,
+    `Time: ${timeRange}`,
+    `Status: ${booking.status}`,
+    '',
+    `Next Steps: Review and approve or decline this request in the Admin Queue: ${queueUrl}`,
+  ].join('\n');
 
-  if (process.env.NODE_ENV !== 'production') {
-    console.info(
-      `[EmailService] Skipped ${event} email to ${booking.requesterEmail} (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS in server env).`
-    );
-  }
-  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <div style="margin-bottom: 12px;">
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: #B45309; color: #FFFFFF; font-size: 11px; font-weight: bold;">
+          NEW REQUEST • ${escapeHtml(booking.status)}
+        </span>
+      </div>
+      <h2 style="margin: 0 0 10px; font-size: 18px;">New Booking Request Received</h2>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 14px; margin-bottom: 16px; font-size: 13px;">
+        <p style="margin: 0 0 6px;"><strong>Reference:</strong> <code>${escapeHtml(booking.referenceNumber)}</code></p>
+        <p style="margin: 0 0 6px;"><strong>Hall:</strong> ${escapeHtml(hallName)}</p>
+        <p style="margin: 0 0 6px;"><strong>Event:</strong> ${escapeHtml(booking.eventName)} (${escapeHtml(booking.eventType)})</p>
+        <p style="margin: 0 0 6px;"><strong>Date:</strong> ${escapeHtml(dateStr)}</p>
+        <p style="margin: 0 0 6px;"><strong>Time:</strong> ${escapeHtml(timeRange)}</p>
+        <p style="margin: 0;"><strong>Status:</strong> ${escapeHtml(booking.status)}</p>
+      </div>
+      <a href="${escapeHtml(queueUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        Review in Admin Queue
+      </a>
+    </div>
+  `.trim();
+
+  return deliverWithOutbox({
+    eventKey: `booking:${booking.id}:RECEIVED_ADMIN`,
+    eventType: 'BOOKING_RECEIVED_ADMIN',
+    bookingId: booking.id,
+    to: adminRecipient,
+    replyTo: booking.requesterEmail,
+    subject,
+    text,
+    html,
+  });
 }
 
 /**
@@ -241,12 +249,15 @@ export async function sendBookingReceiptEmail(
   booking: Booking,
   hall?: Hall | null,
   decisionNotes?: string,
-  payment?: BookingPaymentRecord | null
+  payment?: BookingPaymentRecord | null,
+  language?: AppLanguage
 ): Promise<EmailDispatchResult> {
   if (!booking.requesterEmail) {
     return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
   }
 
+  const lang = normalizeLanguage(language || booking.preferredLanguage);
+  const paymentCopy = PAYMENT_INSTRUCTIONS[lang];
   const receipt = buildBookingReceiptData(booking, hall, payment);
   const secureReceiptUrl = getSecureReceiptUrl(booking, 'html');
   const statusUrl = getStatusPageUrl(booking.referenceNumber);
@@ -266,14 +277,23 @@ export async function sendBookingReceiptEmail(
         new Date(new Date(booking.endTime).getTime() + venueAccess.teardownMinutesAfter * 60 * 1000).toISOString()
       )
     : null;
-  const subject = isConfirmed
-    ? `Booking Confirmation & Receipt — ${receipt.referenceNumber} (${receipt.hallName})`
-    : `Booking Request Receipt — ${receipt.referenceNumber} (${receipt.hallName})`;
+  const subject =
+    lang === 'kn'
+      ? isConfirmed
+        ? `ಬುಕಿಂಗ್ ದೃಢೀಕರಣ ಮತ್ತು ರಶೀದಿ — ${receipt.referenceNumber} (${receipt.hallName})`
+        : `ಬುಕಿಂಗ್ ವಿನಂತಿ ರಶೀದಿ — ${receipt.referenceNumber} (${receipt.hallName})`
+      : isConfirmed
+      ? `Booking Confirmation & Receipt — ${receipt.referenceNumber} (${receipt.hallName})`
+      : `Booking Request Receipt — ${receipt.referenceNumber} (${receipt.hallName})`;
 
   const text = [
-    `Hello ${receipt.customerName},`,
+    `${lang === 'kn' ? 'ನಮಸ್ಕಾರ' : 'Hello'} ${receipt.customerName},`,
     '',
-    isConfirmed
+    lang === 'kn'
+      ? isConfirmed
+        ? 'ನಿಮ್ಮ ಭವನ ಬುಕಿಂಗ್ ದೃಢೀಕರಿಸಲ್ಪಟ್ಟಿದೆ. ನಿಮ್ಮ ಅಧಿಕೃತ PDF ರಶೀದಿಯನ್ನು ಲಗತ್ತಿಸಲಾಗಿದೆ.'
+        : 'ನಿಮ್ಮ ಭವನ ಬುಕಿಂಗ್ ವಿನಂತಿಯನ್ನು ಸಲ್ಲಿಸಿದ್ದಕ್ಕಾಗಿ ಧನ್ಯವಾದಗಳು. ವಿವರವಾದ ರಶೀದಿಯನ್ನು ಲಗತ್ತಿಸಲಾಗಿದೆ.'
+      : isConfirmed
       ? 'Your hall booking is confirmed. Your official receipt is attached as a PDF and summarized below.'
       : 'Thank you for submitting your hall booking request. Your itemized receipt is attached as a PDF and summarized below.',
     '',
@@ -287,10 +307,11 @@ export async function sendBookingReceiptEmail(
     '',
     'Itemized Charges:',
     `- Base Rental (${receipt.durationHours}h x Rs. ${receipt.hourlyRate.toLocaleString('en-IN')}/hr): Rs. ${receipt.baseRentalFee.toLocaleString('en-IN')}`,
-    `- Refundable Security Deposit (25%, min Rs. 500): Rs. ${receipt.securityDeposit.toLocaleString('en-IN')}`,
+    `- ${paymentCopy.requiredDepositLabel} (25%, min Rs. 500): Rs. ${receipt.securityDeposit.toLocaleString('en-IN')}`,
     `Total Amount: Rs. ${receipt.totalAmount.toLocaleString('en-IN')}`,
     `Payment Status: ${receipt.paymentStatus}`,
     `Payment Method: ${receipt.paymentMethod}`,
+    ...(isConfirmed ? ['', paymentCopy.paymentTermsSummary] : []),
     ...(isConfirmed && venueAccess
       ? [
           '',
@@ -385,77 +406,28 @@ export async function sendBookingReceiptEmail(
     </div>
   `.trim();
 
-  const fromAddress =
+  const supportReplyTo =
+    process.env.SUPPORT_REPLY_TO_EMAIL?.trim() ||
     process.env.EMAIL_FROM?.trim() ||
-    process.env.SMTP_USER?.trim() ||
-    'CivicSpaces <noreply@civicspaces.local>';
+    null;
 
-  const resendApiKey = process.env.RESEND_API_KEY?.trim();
-  if (resendApiKey) {
-    try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [booking.requesterEmail],
-          subject,
-          text,
-          html,
-          attachments: [
-            {
-              filename: pdfFilename,
-              content: pdfBuffer.toString('base64'),
-            },
-          ],
-        }),
-      });
-      return res.ok
-        ? { sent: true, provider: 'resend' }
-        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
-    } catch {
-      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
-    }
-  }
-
-  const smtpHost = process.env.SMTP_HOST?.trim();
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS;
-  const smtpPort = Number(process.env.SMTP_PORT || '587');
-  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
-
-  if (smtpHost && smtpUser && smtpPass) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpSecure,
-        auth: { user: smtpUser, pass: smtpPass },
-      });
-      await transporter.sendMail({
-        from: fromAddress,
-        to: booking.requesterEmail,
-        subject,
-        text,
-        html,
-        attachments: [
-          {
-            filename: pdfFilename,
-            content: pdfBuffer,
-            contentType: 'application/pdf',
-          },
-        ],
-      });
-      return { sent: true, provider: 'smtp' };
-    } catch {
-      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
-    }
-  }
-
-  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+  return deliverWithOutbox({
+    eventKey: `booking:${booking.id}:${isConfirmed ? 'APPROVED_CUSTOMER' : 'RECEIVED_CUSTOMER'}`,
+    eventType: isConfirmed ? 'BOOKING_APPROVED_CUSTOMER' : 'BOOKING_RECEIVED_CUSTOMER',
+    bookingId: booking.id,
+    to: booking.requesterEmail,
+    replyTo: supportReplyTo,
+    subject,
+    text,
+    html,
+    attachments: [
+      {
+        filename: pdfFilename,
+        contentBuffer: pdfBuffer,
+        contentType: 'application/pdf',
+      },
+    ],
+  });
 }
 
 /**
@@ -1045,6 +1017,117 @@ export async function sendFeedbackResponseEmail(params: {
         auth: { user: smtpUser, pass: smtpPass },
       });
       await transporter.sendMail({ from: fromAddress, to: params.recipientEmail, subject, text, html });
+      return { sent: true, provider: 'smtp' };
+    } catch {
+      return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };
+    }
+  }
+
+  return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
+}
+
+
+export async function sendSupportReplyEmail(
+  ticket: SupportTicket
+): Promise<EmailDispatchResult> {
+  if (!ticket.requesterEmail) {
+    return { sent: false, reason: 'MISSING_RECIPIENT_EMAIL' };
+  }
+
+  const base =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
+  const trackUrl = `${base}/support?ref=${encodeURIComponent(ticket.ticketReference)}`;
+  const subject = `Staff Reply to Your Support Request — ${ticket.ticketReference}`;
+
+  const text = [
+    `Hello ${ticket.requesterName},`,
+    '',
+    `Municipal facility staff have responded to your support ticket (${ticket.ticketReference}).`,
+    ...(ticket.bookingReference ? [`Booking Reference: ${ticket.bookingReference}`] : []),
+    `Subject: ${ticket.subject}`,
+    `Status: ${ticket.status}`,
+    '',
+    'Staff Response:',
+    ticket.staffResponse || '',
+    '',
+    `Track Replies: ${trackUrl}`,
+    '',
+    '— CivicSpaces Support Team',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C1917; background: #FBF9F5; padding: 24px; border: 1px solid #E5DFD5; border-radius: 12px;">
+      <div style="margin-bottom: 12px;">
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: #1A3B2B; color: #FFFFFF; font-size: 11px; font-weight: bold;">
+          SUPPORT UPDATE • ${escapeHtml(ticket.status)}
+        </span>
+      </div>
+      <h2 style="margin: 0 0 10px; font-size: 18px;">Staff Responded to ${escapeHtml(ticket.ticketReference)}</h2>
+      <p style="margin: 0 0 14px; font-size: 13px; color: #4D4841;">
+        Hello ${escapeHtml(ticket.requesterName)},<br/>
+        Municipal facility staff have replied to your inquiry: <strong>${escapeHtml(ticket.subject)}</strong>.
+      </p>
+      <div style="background: #FFFFFF; border: 1px solid #E5DFD5; border-radius: 8px; padding: 14px; margin-bottom: 16px; font-size: 13px;">
+        <div style="font-weight: bold; color: #1A3B2B; margin-bottom: 6px;">Staff Response</div>
+        <p style="margin: 0; white-space: pre-wrap; color: #1C1917;">${escapeHtml(ticket.staffResponse || '')}</p>
+      </div>
+      <a href="${escapeHtml(trackUrl)}" style="display: inline-block; background: #1A3B2B; color: #FFFFFF; text-decoration: none; padding: 10px 16px; border-radius: 6px; font-size: 13px; font-weight: bold;">
+        View Support Ticket
+      </a>
+    </div>
+  `.trim();
+
+  const fromAddress =
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    'CivicSpaces <noreply@civicspaces.local>';
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  if (resendApiKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [ticket.requesterEmail],
+          subject,
+          text,
+          html,
+        }),
+      });
+      return res.ok
+        ? { sent: true, provider: 'resend' }
+        : { sent: false, provider: 'resend', reason: `HTTP_${res.status}` };
+    } catch {
+      return { sent: false, provider: 'resend', reason: 'NETWORK_ERROR' };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpPort = Number(process.env.SMTP_PORT || '587');
+  const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: fromAddress,
+        to: ticket.requesterEmail,
+        subject,
+        text,
+        html,
+      });
       return { sent: true, provider: 'smtp' };
     } catch {
       return { sent: false, provider: 'smtp', reason: 'SMTP_SEND_FAILED' };

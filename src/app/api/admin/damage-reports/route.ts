@@ -15,6 +15,19 @@ const createDamageReportSchema = z.object({
   inspectionStage: z.enum(['PRE_EVENT', 'POST_EVENT']).optional().default('POST_EVENT'),
   inspectionDate: z.string().min(1, 'Inspection date is required'),
   status: z.enum(['NO_DAMAGE', 'UNDER_REVIEW', 'PENALTY_ASSESSED']),
+  cleanlinessRating: z.enum(['GOOD', 'FAIR', 'NEEDS_CLEANING']).optional().default('GOOD'),
+  equipmentCondition: z.enum(['INTACT', 'MINOR_WEAR', 'DAMAGED']).optional().default('INTACT'),
+  inspectionChecklist: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string().min(1).max(200),
+        checked: z.boolean(),
+      })
+    )
+    .max(20)
+    .optional()
+    .default([]),
   beforeConditionNotes: z.string().trim().max(2000).optional(),
   beforeEvidence: z
     .array(

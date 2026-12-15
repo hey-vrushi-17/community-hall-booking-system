@@ -18,8 +18,12 @@ import {
   ExternalLink,
   KeyRound,
 } from 'lucide-react';
-import { Hall, VenueAccessInstructions } from '@/types';
+import { Hall, VenueAccessInstructions, VenueAccessibilityDetails } from '@/types';
 import { Button } from '@/components/ui/button';
+import {
+  ACCESSIBILITY_NEED_OPTIONS,
+  getEffectiveHallAccessibility,
+} from '@/lib/utils/accessibility';
 
 interface HallManagementClientProps {
   initialHalls: Hall[];
@@ -42,7 +46,16 @@ interface HallFormData {
   closeTime: string;
   operatingDays: string;
   featured: boolean;
+  accessibility: VenueAccessibilityDetails;
 }
+
+const defaultAccessibility: VenueAccessibilityDetails = {
+  entrances: { available: true, summary: 'Step-free main entrance with ramp and wide doors.' },
+  restrooms: { available: true, summary: 'Wheelchair-accessible ground-floor restroom.' },
+  parking: { available: true, summary: 'Reserved accessible parking bays near main entry.' },
+  seating: { available: true, summary: 'Dedicated wheelchair spaces with companion seating.' },
+  assistance: { available: true, summary: 'On-site staff mobility assistance available on request.' },
+};
 
 const defaultFormData: HallFormData = {
   name: '',
@@ -61,6 +74,7 @@ const defaultFormData: HallFormData = {
   closeTime: '22:00',
   operatingDays: 'Monday through Sunday',
   featured: false,
+  accessibility: defaultAccessibility,
 };
 
 export function HallManagementClient({ initialHalls }: HallManagementClientProps) {
@@ -196,6 +210,7 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
       closeTime: hall.operatingHours?.close || '22:00',
       operatingDays: hall.operatingHours?.days || 'Monday through Sunday',
       featured: Boolean(hall.featured),
+      accessibility: getEffectiveHallAccessibility(hall),
     });
     setErrorMsg(null);
     setIsModalOpen(true);
@@ -237,6 +252,7 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
           close: formData.closeTime,
           days: formData.operatingDays,
         },
+        accessibility: formData.accessibility,
       };
 
       if (editingHall) {
@@ -752,6 +768,55 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                   onChange={(e) => setFormData({ ...formData, amenities: e.target.value })}
                   className="w-full text-xs p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded"
                 />
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-[#E5DFD5]">
+                <label className="text-xs font-semibold text-[#1C1917] block">
+                  Venue Accessibility Details
+                </label>
+                <div className="grid grid-cols-1 gap-2.5">
+                  {ACCESSIBILITY_NEED_OPTIONS.map((opt) => {
+                    const feat = formData.accessibility[opt.key];
+                    return (
+                      <div
+                        key={opt.key}
+                        className="p-2.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] space-y-1.5"
+                      >
+                        <label className="flex items-center gap-2 text-xs font-semibold text-[#1C1917] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={feat.available}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                accessibility: {
+                                  ...formData.accessibility,
+                                  [opt.key]: { ...feat, available: e.target.checked },
+                                },
+                              })
+                            }
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={feat.summary}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              accessibility: {
+                                ...formData.accessibility,
+                                [opt.key]: { ...feat, summary: e.target.value },
+                              },
+                            })
+                          }
+                          placeholder={opt.description}
+                          className="w-full text-xs p-2 bg-white border border-[#E5DFD5] rounded"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="space-y-1">

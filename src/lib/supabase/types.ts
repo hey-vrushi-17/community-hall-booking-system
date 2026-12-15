@@ -1,4 +1,14 @@
-import { Hall, Booking, MaintenanceWindow, BookingStatus, MaintenanceStatus, Role, AuditEvent } from '@/types';
+import {
+  Hall,
+  Booking,
+  MaintenanceWindow,
+  BookingStatus,
+  MaintenanceStatus,
+  Role,
+  AuditEvent,
+  VenueAccessibilityDetails,
+} from '@/types';
+import { deriveDefaultAccessibilityForHall } from '@/lib/utils/accessibility';
 
 export interface DatabaseHallRow {
   id: string;
@@ -25,6 +35,7 @@ export interface DatabaseHallRow {
     close: string;
     days: string;
   };
+  accessibility_details?: VenueAccessibilityDetails | null;
   created_at: string;
   updated_at: string;
 }
@@ -49,6 +60,14 @@ export interface DatabaseBookingRow {
     id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
     quantity: number;
   }> | null;
+  preferred_language?: 'en' | 'kn' | null;
+  reminder_enabled?: boolean | null;
+  reminder_lead_hours?: number | null;
+  reminder_sent_at?: string | null;
+  retention_status?: 'ACTIVE' | 'ARCHIVED' | 'REMOVED' | null;
+  retention_reviewed_at?: string | null;
+  retention_reviewed_by?: string | null;
+  retention_notes?: string | null;
   start_time: string;
   end_time: string;
   status: BookingStatus;
@@ -122,6 +141,15 @@ export function mapHallFromDb(row: DatabaseHallRow): Hall {
       close: '22:00',
       days: 'Monday through Sunday',
     },
+    accessibility:
+      row.accessibility_details ||
+      deriveDefaultAccessibilityForHall({
+        id: row.id,
+        name: row.name,
+        amenities: Array.isArray(row.amenities) ? row.amenities : [],
+        description: row.description,
+        capacity: row.capacity,
+      }),
   };
 }
 
@@ -144,6 +172,15 @@ export function mapBookingFromDb(row: DatabaseBookingRow, fallbackHallName?: str
     setupMinutes: typeof row.setup_minutes === 'number' ? row.setup_minutes : 30,
     cleanupMinutes: typeof row.cleanup_minutes === 'number' ? row.cleanup_minutes : 30,
     equipmentRequests: Array.isArray(row.equipment_requests) ? row.equipment_requests : [],
+    preferredLanguage: row.preferred_language === 'kn' ? 'kn' : 'en',
+    reminderEnabled: row.reminder_enabled !== false,
+    reminderLeadHours:
+      typeof row.reminder_lead_hours === 'number' ? row.reminder_lead_hours : null,
+    reminderSentAt: row.reminder_sent_at ?? null,
+    retentionStatus: row.retention_status || 'ACTIVE',
+    retentionReviewedAt: row.retention_reviewed_at ?? null,
+    retentionReviewedBy: row.retention_reviewed_by ?? null,
+    retentionNotes: row.retention_notes ?? null,
     startTime: row.start_time,
     endTime: row.end_time,
     status: row.status,

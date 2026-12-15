@@ -96,19 +96,36 @@ Run the migration files in order (`20261116000001_initial_schema.sql`, then `202
 
 ## Creating the First Administrator Securely
 
-Public sign-ups always receive the `CITIZEN` role (`handle_new_user()` ignores any client-supplied role metadata, and a database trigger blocks non-admin role updates).
+Public sign-ups always receive the `CITIZEN` role (`handle_new_user()` ignores any client-supplied role metadata, and a database trigger blocks non-admin role updates). No hardcoded or guessed passwords are ever used.
 
-To promote your first administrator:
-1. Create a user via **Supabase Dashboard → Authentication → Users → Add user** (or register via `/my-requests`).
-2. In the **Supabase SQL Editor** (or via a trusted server migration), promote that specific user by email:
-   ```sql
-   UPDATE public.profiles
-   SET role = 'ADMIN', full_name = 'Primary Facilities Administrator'
-   WHERE id = (
-     SELECT id FROM auth.users WHERE email = 'your-admin@example.org'
-   );
-   ```
-3. Sign in at `/admin/login` using that user's email and password.
+To provision the initial administrator (`vrushijain1008@gmail.com`):
+1. In **Supabase Dashboard → Authentication → Users**, invite or create the user `vrushijain1008@gmail.com` (using **Invite user** or **Add user** without sharing secrets in source control).
+2. The account owner (`vrushijain1008@gmail.com`) must complete **email verification and password setup** through Supabase's supported verification/recovery flow.
+3. Run the idempotent bootstrap (safe to run multiple times):
+   - **Via trusted server script (recommended):**
+     ```bash
+     npm run admin:bootstrap
+     ```
+   - **Or via Supabase SQL Editor** (after applying `supabase/migrations/20261215000029_admin_bootstrap_and_notification_outbox.sql`):
+     ```sql
+     SELECT public.bootstrap_initial_admin();
+     ```
+4. Sign in at `/admin/login` using `vrushijain1008@gmail.com` and the password set during step 2.
+
+---
+
+## Configuring Transactional Email Notifications
+
+Booking notifications (customer request received, administrator new-request notice, and customer approval/rejection updates) are dispatched server-side through the idempotent `public.notification_outbox` table.
+
+1. **Verify a Sender Domain in Resend (or configure SMTP):**
+   - Sign in to [Resend](https://resend.com) and verify your sending domain (e.g., `notifications.yourdomain.org`).
+   - Create a server-side API key (`RESEND_API_KEY`).
+2. **Set Server-Side Environment Variables in `.env.local`** (never prefix with `NEXT_PUBLIC_`):
+   - `EMAIL_FROM` — Verified sender address controlled by the project (e.g., `CivicSpaces <notifications@yourdomain.org>`).
+   - `RESEND_API_KEY` — Server-side Resend API key (or configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`).
+   - `ADMIN_NOTIFICATION_EMAIL` — Administrator inbox notified on new booking requests (defaults to `vrushijain1008@gmail.com`).
+   - `SUPPORT_REPLY_TO_EMAIL` — Optional `Reply-To` address for customer-facing booking emails (defaults to `EMAIL_FROM`).
 
 ---
 

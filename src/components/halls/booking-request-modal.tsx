@@ -20,6 +20,7 @@ import {
 import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
+import { clearBookingDraft, loadBookingDraft, saveBookingDraft } from '@/lib/utils/booking-draft';
 
 export interface BookingRequestModalProps {
   hall: Hall;
@@ -45,19 +46,25 @@ function BookingRequestFormBody({
   initialEndTime: string;
   onSubmitted: (booking: { referenceNumber: string; eventName: string; status: string }) => void;
 }) {
+  const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
+  const [initialDraft] = React.useState(() => loadBookingDraft(hall.id));
+
   const [formData, setFormData] = React.useState({
     hallId: hall.id,
     requesterName: null as string | null,
     requesterEmail: null as string | null,
     requesterPhone: null as string | null,
     requesterOrg: null as string | null,
-    eventName: '',
-    eventType: 'Community Meeting',
-    expectedAttendees: Math.min(50, hall.capacity),
-    bookingDate: initialDate,
-    startTime: initialStartTime,
-    endTime: initialEndTime,
-    specialRequests: '',
+    eventName: initialDraft?.eventName || '',
+    eventType: initialDraft?.eventType || 'Community Meeting',
+    expectedAttendees:
+      typeof initialDraft?.expectedAttendees === 'number'
+        ? Math.min(initialDraft.expectedAttendees, hall.capacity)
+        : Math.min(50, hall.capacity),
+    bookingDate: initialDraft?.bookingDate || initialDate,
+    startTime: initialDraft?.startTime || initialStartTime,
+    endTime: initialDraft?.endTime || initialEndTime,
+    specialRequests: initialDraft?.specialRequests || '',
     agreeToTerms: false,
     marketingOptIn: false,
   });
@@ -76,20 +83,28 @@ function BookingRequestFormBody({
     }>
   >([]);
   const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
-  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
-  const [setupMinutes, setSetupMinutes] = React.useState<number>(30);
-  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(30);
-  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
-    tables: 0,
-    chairs: 0,
-    microphones: 0,
-    projector: 0,
-    podium: 0,
-  });
+  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>(
+    initialDraft?.roomLayout || 'THEATER'
+  );
+  const [setupMinutes, setSetupMinutes] = React.useState<number>(
+    typeof initialDraft?.setupMinutes === 'number' ? initialDraft.setupMinutes : 30
+  );
+  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(
+    typeof initialDraft?.cleanupMinutes === 'number' ? initialDraft.cleanupMinutes : 30
+  );
+  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>(
+    initialDraft?.equipmentQuantities || {
+      tables: 0,
+      chairs: 0,
+      microphones: 0,
+      projector: 0,
+      podium: 0,
+    }
+  );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = React.useState<string>('Slot Unavailable');
   const tzLabel = getTimezoneLabel();
-  const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
 
   const requesterName = formData.requesterName ?? user?.profile.fullName ?? '';
   const requesterEmail = formData.requesterEmail ?? user?.email ?? '';
@@ -186,6 +201,27 @@ function BookingRequestFormBody({
     setFormErrors({});
 
     const errors: Record<string, string> = {};
+    if (isSupabaseReady && !isAuthLoading && !user) {
+      saveBookingDraft({
+        hallId: hall.id,
+        hallSlug: hall.slug,
+        bookingDate: formData.bookingDate,
+        startTime: formData.startTime,
+        endTime: formData.endTime,
+        eventName: formData.eventName,
+        eventType: formData.eventType,
+        expectedAttendees: Number(formData.expectedAttendees),
+        specialRequests: formData.specialRequests,
+        roomLayout,
+        setupMinutes,
+        cleanupMinutes,
+        equipmentQuantities,
+      });
+      setErrorTitle('Sign In Required');
+      setConflictError('Please sign in or register before submitting a hall booking request.');
+      return;
+    }
+
     if (!requesterName.trim()) {
       errors.requesterName = 'Full name is required';
     }
@@ -255,6 +291,7 @@ function BookingRequestFormBody({
           if (Array.isArray(result.duplicateBookings) && result.duplicateBookings.length > 0) {
             setDuplicateBookings(result.duplicateBookings);
           }
+          setErrorTitle('Slot Unavailable');
           setConflictError(result.details || result.error || 'Requested time is unavailable.');
         } else if (response.status === 422 && result.issues) {
           const apiErrors: Record<string, string> = {};
@@ -263,20 +300,24 @@ function BookingRequestFormBody({
           });
           setFormErrors(apiErrors);
           if (Object.keys(apiErrors).length === 0) {
+            setErrorTitle('Validation Error');
             setConflictError(result.error || 'Validation failed.');
           }
         } else {
+          setErrorTitle('Submission Error');
           setConflictError(result.error || 'Failed to submit booking request.');
         }
         return;
       }
 
+      clearBookingDraft();
       onSubmitted({
         referenceNumber: result.referenceNumber,
         eventName: formData.eventName,
         status: result.status,
       });
     } catch {
+      setErrorTitle('Connection Error');
       setConflictError('Network error. Unable to reach the facility booking service.');
     } finally {
       setIsSubmitting(false);
@@ -286,7 +327,7 @@ function BookingRequestFormBody({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {conflictError && (
-        <Alert variant="error" title="Slot Unavailable">
+        <Alert variant="error" title={errorTitle}>
           {conflictError}
         </Alert>
       )}
@@ -311,7 +352,24 @@ function BookingRequestFormBody({
               <span>Sign in to save this request to your citizen dashboard.</span>
             </span>
             <Link
-              href={`/login?next=${encodeURIComponent(`/halls/${hall.slug}`)}`}
+              href={`/login?next=${encodeURIComponent(`/halls/${hall.slug}?book=1`)}`}
+              onClick={() =>
+                saveBookingDraft({
+                  hallId: hall.id,
+                  hallSlug: hall.slug,
+                  bookingDate: formData.bookingDate,
+                  startTime: formData.startTime,
+                  endTime: formData.endTime,
+                  eventName: formData.eventName,
+                  eventType: formData.eventType,
+                  expectedAttendees: Number(formData.expectedAttendees),
+                  specialRequests: formData.specialRequests,
+                  roomLayout,
+                  setupMinutes,
+                  cleanupMinutes,
+                  equipmentQuantities,
+                })
+              }
               className="text-[#1A3B2B] font-semibold hover:underline"
             >
               Sign In / Register →
@@ -340,9 +398,11 @@ function BookingRequestFormBody({
             type="email"
             placeholder="aarav.sharma@example.org"
             required
-            value={requesterEmail}
+            readOnly={Boolean(user?.email)}
+            value={user?.email || requesterEmail}
             onChange={handleChange}
             error={formErrors.requesterEmail}
+            helperText={user?.email ? 'Verified account email (used as contact & Reply-To).' : undefined}
           />
           <Input
             label="Phone Number"
@@ -485,10 +545,16 @@ function BookingRequestFormBody({
               Payment Terms
             </Link>
           </div>
-          <div className="grid grid-cols-3 gap-2 text-[11px] text-[#615B52]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-[#615B52]">
             <div>
               Rental ({feeSummary.durationHours}h × ₹{feeSummary.hourlyRate}):{' '}
               <strong className="text-[#1C1917]">₹{feeSummary.baseRentalFee.toLocaleString('en-IN')}</strong>
+            </div>
+            <div>
+              Setup &amp; Equipment:{' '}
+              <strong className="text-[#1C1917]">
+                ₹{(feeSummary.setupAndEquipmentFee || 0).toLocaleString('en-IN')}
+              </strong>
             </div>
             <div>
               Refundable Deposit (25%, min ₹500):{' '}
@@ -499,6 +565,12 @@ function BookingRequestFormBody({
               <strong className="text-[#1A3B2B]">₹{feeSummary.estimatedTotalDueOnApproval.toLocaleString('en-IN')}</strong>
             </div>
           </div>
+          {setupCharges.lineItems.length > 0 && (
+            <div className="text-[11px] text-[#615B52] pt-1 border-t border-[#E5DFD5]">
+              Setup &amp; Equipment Breakdown:{' '}
+              {setupCharges.lineItems.map((li) => `${li.label} (₹${li.amount})`).join(', ')}
+            </div>
+          )}
         </div>
       )}
 

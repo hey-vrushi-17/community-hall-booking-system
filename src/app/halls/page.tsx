@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { Suspense } from 'react';
+import { AccessibilityNeedKey } from '@/types';
 import { getAllHallsSafe, getAllAmenities, getAllNeighborhoods } from '@/lib/services/hall-service';
 import { HallFilterView } from '@/components/halls/hall-filter-view';
 import { Landmark, AlertTriangle } from 'lucide-react';
@@ -22,13 +23,31 @@ interface HallsPageProps {
     guests?: string;
     amenities?: string;
     accessible?: string;
+    accessibility?: string;
     sort?: string;
   }>;
 }
 
+const VALID_ACCESSIBILITY_NEEDS = new Set<AccessibilityNeedKey>([
+  'entrances',
+  'restrooms',
+  'parking',
+  'seating',
+  'assistance',
+]);
+
 async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
-  const { district, q, date, capacity, guests, amenities: amenitiesParam, accessible, sort } =
-    await searchParams;
+  const {
+    district,
+    q,
+    date,
+    capacity,
+    guests,
+    amenities: amenitiesParam,
+    accessible,
+    accessibility: accessibilityParam,
+    sort,
+  } = await searchParams;
   const { halls, dbError } = await getAllHallsSafe();
   const amenities = getAllAmenities(halls);
   const neighborhoods = getAllNeighborhoods(halls);
@@ -66,6 +85,16 @@ async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
           : []
       }
       initialAccessibleOnly={accessible === '1' || accessible === 'true'}
+      initialAccessibilityNeeds={
+        accessibilityParam
+          ? (accessibilityParam
+              .split(',')
+              .map((a) => a.trim())
+              .filter((a): a is AccessibilityNeedKey =>
+                VALID_ACCESSIBILITY_NEEDS.has(a as AccessibilityNeedKey)
+              ))
+          : []
+      }
       initialSort={sort}
     />
   );

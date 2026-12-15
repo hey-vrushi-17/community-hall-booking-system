@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { createClient } from '@/lib/supabase/client';
 import { SITE_CONFIG } from '@/lib/config/site-config';
+import { sanitizeRedirectPath } from '@/lib/auth/redirect';
 import { WelcomeOverlay } from './welcome-animation';
 
 export type AuthMode = 'signin' | 'signup' | 'recovery';
@@ -17,14 +18,6 @@ export interface CitizenAuthCardProps {
   redirectTo?: string;
   authErrorParam?: string | null;
   onAuthenticated?: () => Promise<void> | void;
-}
-
-export function sanitizeRedirectPath(path?: string | null, fallback = '/my-requests'): string {
-  if (!path) return fallback;
-  if (path.startsWith('/') && !path.startsWith('//')) {
-    return path;
-  }
-  return fallback;
 }
 
 function getInitialAuthError(authErrorParam?: string | null): string | null {

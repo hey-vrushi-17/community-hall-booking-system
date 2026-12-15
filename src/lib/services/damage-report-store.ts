@@ -18,6 +18,9 @@ interface DatabaseDamageReportRow {
   hall_name: string;
   inspection_date: string;
   status: DamageReportStatus;
+  cleanliness_rating?: 'GOOD' | 'FAIR' | 'NEEDS_CLEANING' | null;
+  equipment_condition?: 'INTACT' | 'MINOR_WEAR' | 'DAMAGED' | null;
+  inspection_checklist?: Array<{ id: string; label: string; checked: boolean }> | null;
   damage_description: string;
   repair_cost: number | string;
   evidence: UploadedBookingDocument[] | null;
@@ -36,6 +39,11 @@ function mapDamageReportRow(row: DatabaseDamageReportRow): DamageReport {
     hallName: row.hall_name,
     inspectionDate: row.inspection_date,
     status: row.status,
+    cleanlinessRating: row.cleanliness_rating || 'GOOD',
+    equipmentCondition: row.equipment_condition || 'INTACT',
+    inspectionChecklist: Array.isArray(row.inspection_checklist)
+      ? row.inspection_checklist
+      : [],
     damageDescription: row.damage_description,
     repairCost: Number(row.repair_cost) || 0,
     evidence: Array.isArray(row.evidence) ? row.evidence : [],
@@ -140,6 +148,9 @@ export async function createDamageReport(params: {
   inspectionStage?: InspectionStage;
   inspectionDate: string;
   status: DamageReportStatus;
+  cleanlinessRating?: 'GOOD' | 'FAIR' | 'NEEDS_CLEANING';
+  equipmentCondition?: 'INTACT' | 'MINOR_WEAR' | 'DAMAGED';
+  inspectionChecklist?: Array<{ id: string; label: string; checked: boolean }>;
   beforeConditionNotes?: string;
   beforeEvidence?: UploadedBookingDocument[];
   damageDescription: string;
@@ -187,6 +198,9 @@ export async function createDamageReport(params: {
     inspectionStage: stage,
     inspectionDate: params.inspectionDate,
     status: params.status,
+    cleanlinessRating: params.cleanlinessRating || 'GOOD',
+    equipmentCondition: params.equipmentCondition || 'INTACT',
+    inspectionChecklist: params.inspectionChecklist || [],
     beforeConditionNotes: params.beforeConditionNotes?.trim() || null,
     beforeEvidence: params.beforeEvidence || [],
     damageDescription: params.damageDescription.trim(),
@@ -216,6 +230,9 @@ export async function createDamageReport(params: {
           hall_name: report.hallName,
           inspection_date: report.inspectionDate,
           status: report.status,
+          cleanliness_rating: report.cleanlinessRating,
+          equipment_condition: report.equipmentCondition,
+          inspection_checklist: report.inspectionChecklist,
           damage_description: report.damageDescription,
           repair_cost: report.repairCost,
           evidence: report.evidence,

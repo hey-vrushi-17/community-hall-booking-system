@@ -29,6 +29,8 @@ export function SettingsManagementClient({
     sendApprovalEmails: initialSettings.sendApprovalEmails,
     sendMaintenanceImpactEmails: initialSettings.sendMaintenanceImpactEmails,
     sendFeedbackInvitations: initialSettings.sendFeedbackInvitations,
+    sendEventReminders: initialSettings.sendEventReminders ?? true,
+    eventReminderLeadHours: initialSettings.eventReminderLeadHours ?? 24,
     generalPolicyNotes: initialSettings.generalPolicyNotes,
   });
 
@@ -234,18 +236,38 @@ export function SettingsManagementClient({
                   ['sendApprovalEmails', 'Send approval, decline, and receipt emails after staff review'],
                   ['sendMaintenanceImpactEmails', 'Notify affected booking holders when maintenance overlaps'],
                   ['sendFeedbackInvitations', 'Send post-event feedback survey invitation after completion'],
+                  ['sendEventReminders', 'Send upcoming event reminders before approved reservations'],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} className="flex items-center gap-2.5 cursor-pointer text-[#1C1917]">
                   <input
                     type="checkbox"
-                    checked={form[key]}
+                    checked={Boolean(form[key])}
                     onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.checked }))}
                     className="w-4 h-4 accent-[#1A3B2B]"
                   />
                   <span>{label}</span>
                 </label>
               ))}
+              <div className="pt-2 border-t border-[#E5DFD5] flex items-center justify-between gap-3">
+                <label
+                  htmlFor="event-reminder-lead-hours"
+                  className="font-semibold text-[#47433E]"
+                >
+                  Default Reminder Lead Time (Hours Before Event)
+                </label>
+                <input
+                  id="event-reminder-lead-hours"
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={form.eventReminderLeadHours ?? 24}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, eventReminderLeadHours: Number(e.target.value) }))
+                  }
+                  className="w-24 h-8 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5] text-right"
+                />
+              </div>
             </div>
           </section>
         </div>

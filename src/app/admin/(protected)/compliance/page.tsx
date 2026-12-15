@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { ComplianceManagementClient } from '@/components/admin/compliance-management-client';
+import { DataRetentionPanel } from '@/components/admin/data-retention-panel';
+import { listRetentionCandidates } from '@/lib/services/data-retention-service';
 import { DatabaseSetupError } from '@/lib/services/hall-service';
 
 export const metadata: Metadata = {
@@ -20,13 +22,15 @@ export default async function AdminCompliancePage() {
     analyticsOptIns: 0,
     recentReceipts: [],
   };
+  let retentionData: Awaited<ReturnType<typeof listRetentionCandidates>> | null = null;
   let setupWarning: string | null = null;
 
   try {
-    [deletionRequests, breachIncidents, consentSummary] = await Promise.all([
+    [deletionRequests, breachIncidents, consentSummary, retentionData] = await Promise.all([
       complianceStore.getDeletionRequests(),
       complianceStore.getBreachIncidents(),
       complianceStore.getAllConsentSummary(),
+      listRetentionCandidates().catch(() => null),
     ]);
   } catch (err: unknown) {
     if (err instanceof DatabaseSetupError) {
@@ -55,6 +59,14 @@ export default async function AdminCompliancePage() {
         initialConsentSummary={consentSummary}
         setupWarning={setupWarning}
       />
+
+      {retentionData && (
+        <DataRetentionPanel
+          initialPolicy={retentionData.policy}
+          initialCandidates={retentionData.candidates}
+          initialSummary={retentionData.summary}
+        />
+      )}
     </div>
   );
 }

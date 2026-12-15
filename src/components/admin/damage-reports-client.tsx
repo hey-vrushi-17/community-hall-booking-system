@@ -15,12 +15,23 @@ import {
 import {
   AuditEvent,
   Booking,
+  CleanlinessRating,
   DamageReport,
   DamageReportStatus,
   DepositTrackingSummary,
+  EquipmentConditionRating,
+  InspectionChecklistEntry,
   InspectionStage,
   UploadedBookingDocument,
 } from '@/types';
+
+const DEFAULT_INSPECTION_CHECKLIST: InspectionChecklistEntry[] = [
+  { id: 'floors', label: 'Main hall floors, walls & surfaces clean', checked: true },
+  { id: 'restrooms', label: 'Restrooms, lobby & waste bins cleared', checked: true },
+  { id: 'furniture', label: 'Tables, chairs & stage risers intact', checked: true },
+  { id: 'av_gear', label: 'Audio/AV equipment, mics & projector accounted for', checked: true },
+  { id: 'safety_exits', label: 'Emergency exits & fire equipment unobstructed', checked: true },
+];
 import { INSPECTION_POLICY } from '@/lib/config/site-config';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
@@ -70,6 +81,12 @@ export function DamageReportsClient({
   const [bookingId, setBookingId] = React.useState(endedBookings[0]?.id || approvedBookings[0]?.id || '');
   const [inspectionDate, setInspectionDate] = React.useState(getAppTodayDateString());
   const [status, setStatus] = React.useState<DamageReportStatus>('NO_DAMAGE');
+  const [cleanlinessRating, setCleanlinessRating] = React.useState<CleanlinessRating>('GOOD');
+  const [equipmentCondition, setEquipmentCondition] =
+    React.useState<EquipmentConditionRating>('INTACT');
+  const [inspectionChecklist, setInspectionChecklist] = React.useState<InspectionChecklistEntry[]>(
+    DEFAULT_INSPECTION_CHECKLIST
+  );
   const [beforeConditionNotes, setBeforeConditionNotes] = React.useState('');
   const [damageDescription, setDamageDescription] = React.useState('');
   const [repairCost, setRepairCost] = React.useState('0');
@@ -166,6 +183,9 @@ export function DamageReportsClient({
     setBookingId(endedBookings[0]?.id || approvedBookings[0]?.id || '');
     setInspectionDate(getAppTodayDateString());
     setStatus('NO_DAMAGE');
+    setCleanlinessRating('GOOD');
+    setEquipmentCondition('INTACT');
+    setInspectionChecklist(DEFAULT_INSPECTION_CHECKLIST);
     setBeforeConditionNotes('');
     setDamageDescription('');
     setRepairCost('0');
@@ -179,6 +199,13 @@ export function DamageReportsClient({
     setBookingId(r.bookingId);
     setInspectionDate(r.inspectionDate.slice(0, 10));
     setStatus(r.status);
+    setCleanlinessRating(r.cleanlinessRating || 'GOOD');
+    setEquipmentCondition(r.equipmentCondition || 'INTACT');
+    setInspectionChecklist(
+      r.inspectionChecklist && r.inspectionChecklist.length > 0
+        ? r.inspectionChecklist
+        : DEFAULT_INSPECTION_CHECKLIST
+    );
     setBeforeConditionNotes(r.beforeConditionNotes || '');
     setDamageDescription(r.damageDescription);
     setRepairCost(String(r.repairCost));
@@ -236,6 +263,9 @@ export function DamageReportsClient({
             inspectionStage,
             inspectionDate: isoDate,
             status,
+            cleanlinessRating,
+            equipmentCondition,
+            inspectionChecklist,
             beforeConditionNotes,
             damageDescription,
             repairCost: Number(repairCost) || 0,
@@ -391,6 +421,64 @@ export function DamageReportsClient({
                 <option value="UNDER_REVIEW">Under Review</option>
                 <option value="PENALTY_ASSESSED">Penalty Assessed</option>
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[#1C1917] mb-1">
+                Cleanliness Rating *
+              </label>
+              <select
+                value={cleanlinessRating}
+                onChange={(e) => setCleanlinessRating(e.target.value as CleanlinessRating)}
+                className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              >
+                <option value="GOOD">Good / Clean</option>
+                <option value="FAIR">Fair / Minor Sweep Needed</option>
+                <option value="NEEDS_CLEANING">Needs Extra Cleaning</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[#1C1917] mb-1">
+                Equipment Condition *
+              </label>
+              <select
+                value={equipmentCondition}
+                onChange={(e) => setEquipmentCondition(e.target.value as EquipmentConditionRating)}
+                className="w-full px-3 py-2 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              >
+                <option value="INTACT">Intact / Working</option>
+                <option value="MINOR_WEAR">Minor Wear</option>
+                <option value="DAMAGED">Damaged / Missing</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] space-y-2">
+            <span className="block font-semibold text-[#1C1917]">
+              Before / After Inspection Checklist
+            </span>
+            <div className="space-y-1.5">
+              {inspectionChecklist.map((item) => (
+                <label
+                  key={item.id}
+                  className="flex items-center gap-2 text-[11px] text-[#4D4841] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    onChange={(e) =>
+                      setInspectionChecklist((prev) =>
+                        prev.map((c) =>
+                          c.id === item.id ? { ...c, checked: e.target.checked } : c
+                        )
+                      )
+                    }
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
             </div>
           </div>
 

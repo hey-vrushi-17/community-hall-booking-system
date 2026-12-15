@@ -9,6 +9,7 @@ import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
 import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-banner';
 import { VenueAccessCard } from '@/components/halls/venue-access-card';
 import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
+import { BookingPassCard } from '@/components/halls/booking-pass-card';
 import { AuditEvent, Booking, DocumentTemplate, MultiBookingGroup, RecurringBookingSeries } from '@/types';
 import { formatRecurrenceLabel } from '@/lib/utils/recurrence';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,8 @@ import {
   formatDateTimeInAppTz,
   getTimezoneLabel,
 } from '@/lib/utils/timezone';
+import { useLanguage } from '@/lib/i18n/language-context';
+import { STATUS_NOTICES } from '@/lib/i18n/notices';
 
 export function TrackRequestClient() {
   const searchParams = useSearchParams();
@@ -43,6 +46,7 @@ export function TrackRequestClient() {
   const [modError, setModError] = React.useState<string | null>(null);
   const [modSuccess, setModSuccess] = React.useState<string | null>(null);
   const tzLabel = getTimezoneLabel();
+  const { lang } = useLanguage();
 
   React.useEffect(() => {
     if (!booking) {
@@ -461,26 +465,27 @@ export function TrackRequestClient() {
           </div>
 
           <div className="p-4 bg-white">
-            {booking.status === 'APPROVED' ? (
-              <Alert variant="success" title="Booking Confirmed & Locked">
-                This reservation has been officially reviewed and approved by the Facilities
-                Division. The requested facility and time window are reserved.
-              </Alert>
-            ) : booking.status === 'PENDING' ? (
-              <Alert variant="warning" title="Awaiting Administrative Review">
-                Your request is currently queued with facility staff. Submitting a
-                request does not lock the venue until an administrative approval is issued.
-              </Alert>
-            ) : booking.status === 'REJECTED' ? (
-              <Alert variant="error" title="Request Not Accommodated">
-                This booking request could not be accommodated. Reason:{' '}
-                {booking.decisionNotes || 'Schedule or facility constraints.'}
-              </Alert>
-            ) : (
-              <Alert variant="info" title="Reservation Cancelled">
-                This booking request was cancelled. {booking.decisionNotes}
-              </Alert>
-            )}
+            {(() => {
+              const notice = STATUS_NOTICES[lang][booking.status];
+              const variant =
+                booking.status === 'APPROVED'
+                  ? 'success'
+                  : booking.status === 'PENDING'
+                  ? 'warning'
+                  : booking.status === 'REJECTED'
+                  ? 'error'
+                  : 'info';
+              return (
+                <Alert variant={variant} title={notice.headline}>
+                  {notice.description}
+                  {booking.decisionNotes && booking.status !== 'PENDING' && (
+                    <span className="block mt-1 font-medium">
+                      {booking.decisionNotes}
+                    </span>
+                  )}
+                </Alert>
+              );
+            })()}
           </div>
 
           <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-[#1C1917]">
@@ -571,6 +576,7 @@ export function TrackRequestClient() {
 
           {booking.status === 'APPROVED' && (
             <div className="p-6 bg-white space-y-4">
+              <BookingPassCard booking={booking} />
               <CalendarExportButtons booking={booking} />
               <VenueAccessCard bookingId={booking.id} bookingStatus={booking.status} />
               <DepositTrackingCard

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { getHallById } from '@/lib/services/hall-service';
+import { getSystemSettings } from '@/lib/services/settings-store';
 import { sendWaitlistSlotOpenEmail } from '@/lib/services/email-service';
 import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import {
@@ -81,15 +82,19 @@ export async function POST(request: NextRequest) {
       userId,
     });
 
+    const settings = await getSystemSettings().catch(() => null);
+    const windowHours = settings?.waitlistClaimWindowHours || 4;
+
     return NextResponse.json(
       {
         success: true,
         entry: result.entry,
         position: result.position,
         alreadyWaiting: result.alreadyWaiting,
+        responseWindowHours: windowHours,
         message: result.alreadyWaiting
           ? `You are already #${result.position} on the waitlist for this slot.`
-          : `Added to waitlist (#${result.position}). We will email you with a 4-hour claim window if this slot opens.`,
+          : `Added to waitlist (#${result.position}). We will email you with a ${windowHours}-hour response window if this slot opens.`,
       },
       { status: 201 }
     );

@@ -6,6 +6,7 @@ import {
   listAllSupportTickets,
   respondToSupportTicket,
 } from '@/lib/services/support-store';
+import { sendSupportReplyEmail } from '@/lib/services/email-service';
 
 const updateSchema = z.object({
   id: z.string().trim().min(1),
@@ -51,7 +52,12 @@ export async function PATCH(request: NextRequest) {
       staffEmail: session.user.email,
     });
 
-    return NextResponse.json({ success: true, ticket });
+    const emailNotification = await sendSupportReplyEmail(ticket).catch(() => ({
+      sent: false,
+      reason: 'EMAIL_DISPATCH_ERROR',
+    }));
+
+    return NextResponse.json({ success: true, ticket, emailNotification });
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);
     const message = err instanceof Error ? err.message : 'Failed to update support ticket.';

@@ -16,6 +16,8 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   sendApprovalEmails: true,
   sendMaintenanceImpactEmails: true,
   sendFeedbackInvitations: true,
+  sendEventReminders: true,
+  eventReminderLeadHours: 24,
   generalPolicyNotes:
     'All bookings enter pending administrative review. Approved slots are held until payment or cancellation confirmation.',
   updatedBy: 'system',

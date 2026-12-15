@@ -137,6 +137,17 @@ function buildInitialItemsForBooking(booking: Booking): OperationalChecklistItem
   for (const cat of OPERATIONAL_CHECKLIST_CATEGORIES) {
     const baseTitles = [...DEFAULT_TEMPLATE_ITEMS[cat.id]];
 
+    if (cat.id === 'OPENING') {
+      const setupMins = typeof booking.setupMinutes === 'number' ? booking.setupMinutes : 30;
+      const layoutLabel = booking.roomLayout || 'Standard';
+      baseTitles[2] = `Verify room layout (${layoutLabel}) and open hall ${setupMins} mins early for setup`;
+    }
+
+    if (cat.id === 'CLOSING') {
+      const cleanupMins = typeof booking.cleanupMinutes === 'number' ? booking.cleanupMinutes : 30;
+      baseTitles[0] = `Confirm all guests and vendors clear premises within ${cleanupMins}-min cleanup window`;
+    }
+
     if (cat.id === 'EQUIPMENT_RETURN' && booking.equipmentRequests?.length) {
       for (const eq of booking.equipmentRequests) {
         if (eq.quantity > 0) {

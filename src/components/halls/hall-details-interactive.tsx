@@ -1,12 +1,15 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { Hall } from '@/types';
 import { Button } from '@/components/ui/button';
 import { AvailabilityChecker } from './availability-checker';
 import { BookingRequestModal } from './booking-request-modal';
 import { getAppTodayDateString } from '@/lib/utils/timezone';
+import { useSupabaseUser } from '@/lib/supabase/use-user';
+import { loadBookingDraft, saveBookingDraft } from '@/lib/utils/booking-draft';
 
 export interface HallDetailsInteractiveProps {
   hall: Hall;
@@ -14,21 +17,57 @@ export interface HallDetailsInteractiveProps {
 }
 
 export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsInteractiveProps) {
+  const router = useRouter();
+  const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
+
   const defaultDate =
     initialDateParam && /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam)
       ? initialDateParam
       : getAppTodayDateString();
 
-  const [isModalOpen, setIsModalOpen] = React.useState(false);
-  const [selectedDate, setSelectedDate] = React.useState(defaultDate);
-  const [selectedStart, setSelectedStart] = React.useState('10:00');
-  const [selectedEnd, setSelectedEnd] = React.useState('16:00');
+  const [initialDraft] = React.useState(() => loadBookingDraft(hall.id));
+  const [modalOpen, setModalOpen] = React.useState(false);
+  const [dismissedAutoOpen, setDismissedAutoOpen] = React.useState(false);
+  const [selectedDate, setSelectedDate] = React.useState(
+    initialDraft?.bookingDate || defaultDate
+  );
+  const [selectedStart, setSelectedStart] = React.useState(
+    initialDraft?.startTime || '10:00'
+  );
+  const [selectedEnd, setSelectedEnd] = React.useState(
+    initialDraft?.endTime || '16:00'
+  );
 
-  const handleSelectSlot = (date: string, startTime: string, endTime: string) => {
+  const hasBookParam =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('book') === '1';
+  const shouldAutoOpen =
+    hasBookParam &&
+    !dismissedAutoOpen &&
+    (!isSupabaseReady || (!isAuthLoading && Boolean(user)));
+  const isModalOpen = modalOpen || shouldAutoOpen;
+
+  const startBookingFlow = (date: string, startTime: string, endTime: string) => {
+    if (isSupabaseReady && !isAuthLoading && !user) {
+      saveBookingDraft({
+        hallId: hall.id,
+        hallSlug: hall.slug,
+        bookingDate: date,
+        startTime,
+        endTime,
+      });
+      router.push(`/login?next=${encodeURIComponent(`/halls/${hall.slug}?book=1`)}`);
+      return;
+    }
+
     setSelectedDate(date);
     setSelectedStart(startTime);
     setSelectedEnd(endTime);
-    setIsModalOpen(true);
+    setModalOpen(true);
+  };
+
+  const handleSelectSlot = (date: string, startTime: string, endTime: string) => {
+    startBookingFlow(date, startTime, endTime);
   };
 
   return (
@@ -52,7 +91,7 @@ export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsIn
             variant="primary"
             size="lg"
             disabled={!hall.isActive}
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => startBookingFlow(selectedDate, selectedStart, selectedEnd)}
             className="gap-2 text-sm shadow-sm"
           >
             <span>{hall.isActive ? 'Request Booking' : 'Facility Archived'}</span>
@@ -71,7 +110,10 @@ export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsIn
       <BookingRequestModal
         hall={hall}
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setDismissedAutoOpen(true);
+        }}
         initialDate={selectedDate}
         initialStartTime={selectedStart}
         initialEndTime={selectedEnd}

@@ -8,18 +8,21 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test:domain": "tsx tests/verify-domain.mjs"
+    "test:domain": "tsx tests/verify-domain.mjs",
+    "admin:bootstrap": "tsx scripts/bootstrap-admin.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
+    "@types/qrcode": "^1.5.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.73.0",
     "next": "16.4.6",
     "nodemailer": "^10.6.6",
     "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.23.0",

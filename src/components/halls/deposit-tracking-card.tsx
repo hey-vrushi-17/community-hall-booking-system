@@ -4,6 +4,8 @@ import * as React from 'react';
 import { ShieldCheck, Clock, Info, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { DepositRefundStatus, DepositTrackingSummary } from '@/types';
 import { formatDateTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+import { useLanguage } from '@/lib/i18n/language-context';
+import { PAYMENT_INSTRUCTIONS } from '@/lib/i18n/notices';
 
 interface DepositTrackingCardProps {
   bookingId: string;
@@ -51,6 +53,8 @@ export function DepositTrackingCard({
   const [deposit, setDeposit] = React.useState<DepositTrackingSummary | null>(null);
   const [showConditions, setShowConditions] = React.useState(false);
   const tzLabel = getTimezoneLabel();
+  const { lang } = useLanguage();
+  const paymentCopy = PAYMENT_INSTRUCTIONS[lang];
 
   React.useEffect(() => {
     let active = true;
@@ -81,7 +85,7 @@ export function DepositTrackingCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-bold text-[#1C1917] inline-flex items-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-[#1A3B2B]" />
-          <span>Refundable Security Deposit</span>
+          <span>{paymentCopy.depositTitle}</span>
         </span>
         <span
           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusMeta.classes}`}
@@ -93,7 +97,7 @@ export function DepositTrackingCard({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] text-[#615B52]">
         <div>
           <span className="block text-[#8A8275] uppercase font-semibold text-[10px]">
-            Required Deposit
+            {paymentCopy.requiredDepositLabel}
           </span>
           <strong className="text-[#1C1917] text-xs">
             ₹{deposit.requiredDeposit.toLocaleString('en-IN')}
@@ -107,7 +111,7 @@ export function DepositTrackingCard({
 
         <div>
           <span className="block text-[#8A8275] uppercase font-semibold text-[10px]">
-            Payment Deadline ({tzLabel})
+            {paymentCopy.paymentDeadlineLabel} ({tzLabel})
           </span>
           <span
             className={`font-semibold inline-flex items-center gap-1 ${
@@ -119,7 +123,7 @@ export function DepositTrackingCard({
           </span>
           {deposit.isPastDeadline && (
             <span className="block text-[10px] text-[#B42318] font-semibold">
-              Deadline passed — pay promptly to avoid cancellation
+              {paymentCopy.deadlinePassedWarning}
             </span>
           )}
         </div>
@@ -172,6 +176,10 @@ export function DepositTrackingCard({
         </div>
       )}
 
+      <p className="text-[11px] text-[#4D4841] bg-[#FBF9F5] p-2.5 rounded border border-[#E5DFD5]">
+        {paymentCopy.paymentTermsSummary}
+      </p>
+
       <div className="pt-1 border-t border-[#E5DFD5]">
         <button
           type="button"
@@ -179,13 +187,15 @@ export function DepositTrackingCard({
           className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1A3B2B] hover:underline"
         >
           <Info className="w-3.5 h-3.5" />
-          <span>{showConditions ? 'Hide Refund Conditions' : 'View Deposit Refund Conditions'}</span>
+          <span>{paymentCopy.refundConditionsTitle}</span>
         </button>
         {showConditions && (
           <ul className="mt-2 space-y-1 text-[11px] text-[#615B52] list-disc pl-4">
-            {deposit.refundConditions.map((cond, idx) => (
-              <li key={idx}>{cond}</li>
-            ))}
+            {(lang === 'kn' ? paymentCopy.refundConditions : deposit.refundConditions).map(
+              (cond, idx) => (
+                <li key={idx}>{cond}</li>
+              )
+            )}
           </ul>
         )}
       </div>

@@ -42,6 +42,7 @@ export function OperationalChecklistPanel({
   const [selectedBookingId, setSelectedBookingId] = React.useState<string>(
     fixedBookingId || approvedBookings[0]?.id || ''
   );
+  const [activeBooking, setActiveBooking] = React.useState<Booking | null>(null);
   const [items, setItems] = React.useState<OperationalChecklistItem[]>([]);
   const [summary, setSummary] = React.useState<OperationalChecklistSummary | null>(null);
   const [loadedBookingId, setLoadedBookingId] = React.useState<string | null>(null);
@@ -73,10 +74,12 @@ export function OperationalChecklistPanel({
         if (!active) return;
         if (!res.ok) {
           setErrorMsg(data?.error || 'Failed to load operational checklist.');
+          setActiveBooking(null);
           setItems([]);
           setSummary(null);
         } else {
           setErrorMsg(null);
+          setActiveBooking(data.booking || null);
           setItems(data.items || []);
           setSummary(data.summary || null);
         }
@@ -228,6 +231,50 @@ export function OperationalChecklistPanel({
       )}
 
       {errorMsg && <Alert variant="error">{errorMsg}</Alert>}
+
+      {activeBooking && (
+        <div className="p-3.5 rounded-lg bg-[#EBF3EE]/60 border border-[#C6DFCE] text-xs space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[#1A3B2B]">
+              Approved Event Setup Plan — {activeBooking.referenceNumber}
+            </span>
+            <a
+              href={`/api/admin/bookings/${encodeURIComponent(activeBooking.id)}/setup-sheet`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[#1A3B2B] underline"
+            >
+              Open Printable Setup Sheet →
+            </a>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#1C1917]">
+            <span>
+              <strong>Room Layout:</strong> {activeBooking.roomLayout || 'Standard'}
+            </span>
+            <span>
+              <strong>Setup Time:</strong> {activeBooking.setupMinutes ?? 30} mins before start
+            </span>
+            <span>
+              <strong>Cleanup Time:</strong> {activeBooking.cleanupMinutes ?? 30} mins after end
+            </span>
+          </div>
+          {activeBooking.equipmentRequests &&
+            activeBooking.equipmentRequests.some((eq) => eq.quantity > 0) && (
+              <div className="text-[#4D4841]">
+                <strong>Approved Equipment:</strong>{' '}
+                {activeBooking.equipmentRequests
+                  .filter((eq) => eq.quantity > 0)
+                  .map((eq) => `${eq.id} × ${eq.quantity}`)
+                  .join(', ')}
+              </div>
+            )}
+          {activeBooking.specialRequests && (
+            <div className="text-[#4D4841]">
+              <strong>Organizer Notes:</strong> {activeBooking.specialRequests}
+            </div>
+          )}
+        </div>
+      )}
 
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">

@@ -14,7 +14,9 @@ import { DocumentUploadField } from './document-upload-field';
 import { SetupPlanningSection } from './setup-planning-section';
 import { formatTimeInAppTz, getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
+import { useLanguage, AppLanguage } from '@/lib/i18n/language-context';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
+import { clearBookingDraft, loadBookingDraft, saveBookingDraft } from '@/lib/utils/booking-draft';
 import {
   calculateSetupAndEquipmentCharges,
   EquipmentId,
@@ -41,20 +43,30 @@ export function StandaloneBookingForm({
   const router = useRouter();
   const defaultHall = halls.find((h) => h.id === initialHallId) || halls[0];
   const tzLabel = getTimezoneLabel();
+  const { lang, setLang } = useLanguage();
+
+  const [initialDraft] = React.useState(() => loadBookingDraft(initialHallId));
+  const resolvedDefaultHall =
+    halls.find((h) => h.id === (initialHallId || initialDraft?.hallId)) || defaultHall;
 
   const [formData, setFormData] = React.useState({
-    hallId: defaultHall?.id || '',
+    hallId: resolvedDefaultHall?.id || '',
     requesterName: null as string | null,
     requesterEmail: null as string | null,
     requesterPhone: null as string | null,
     requesterOrg: null as string | null,
-    eventName: '',
-    eventType: 'Community Meeting',
-    expectedAttendees: defaultHall ? Math.min(50, defaultHall.capacity) : 25,
-    bookingDate: initialDate || getAppTodayDateString(),
-    startTime: initialStartTime || defaultHall?.operatingHours?.open || '10:00',
-    endTime: initialEndTime || '14:00',
-    specialRequests: '',
+    eventName: initialDraft?.eventName || '',
+    eventType: initialDraft?.eventType || 'Community Meeting',
+    expectedAttendees:
+      typeof initialDraft?.expectedAttendees === 'number' && resolvedDefaultHall
+        ? Math.min(initialDraft.expectedAttendees, resolvedDefaultHall.capacity)
+        : resolvedDefaultHall
+          ? Math.min(50, resolvedDefaultHall.capacity)
+          : 25,
+    bookingDate: initialDate || initialDraft?.bookingDate || getAppTodayDateString(),
+    startTime: initialStartTime || initialDraft?.startTime || resolvedDefaultHall?.operatingHours?.open || '10:00',
+    endTime: initialEndTime || initialDraft?.endTime || '14:00',
+    specialRequests: initialDraft?.specialRequests || '',
     agreeToTerms: false,
     marketingOptIn: false,
   });
@@ -73,16 +85,25 @@ export function StandaloneBookingForm({
     }>
   >([]);
   const [allowDuplicateBooking, setAllowDuplicateBooking] = React.useState(false);
-  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>('THEATER');
-  const [setupMinutes, setSetupMinutes] = React.useState<number>(30);
-  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(30);
-  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>({
-    tables: 0,
-    chairs: 0,
-    microphones: 0,
-    projector: 0,
-    podium: 0,
-  });
+  const [roomLayout, setRoomLayout] = React.useState<RoomLayoutId>(
+    initialDraft?.roomLayout || 'THEATER'
+  );
+  const [setupMinutes, setSetupMinutes] = React.useState<number>(
+    typeof initialDraft?.setupMinutes === 'number' ? initialDraft.setupMinutes : 30
+  );
+  const [cleanupMinutes, setCleanupMinutes] = React.useState<number>(
+    typeof initialDraft?.cleanupMinutes === 'number' ? initialDraft.cleanupMinutes : 30
+  );
+  const [reminderLeadHours, setReminderLeadHours] = React.useState<string>('default');
+  const [equipmentQuantities, setEquipmentQuantities] = React.useState<Record<EquipmentId, number>>(
+    initialDraft?.equipmentQuantities || {
+      tables: 0,
+      chairs: 0,
+      microphones: 0,
+      projector: 0,
+      podium: 0,
+    }
+  );
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSlotConflict, setIsSlotConflict] = React.useState(false);
   const [joiningWaitlist, setJoiningWaitlist] = React.useState(false);
@@ -399,6 +420,27 @@ export function StandaloneBookingForm({
       errors.agreeToTerms = 'You must agree to the facility usage terms';
     }
 
+    if (isSupabaseReady && !isAuthLoading && !user) {
+      saveBookingDraft({
+        hallId: formData.hallId,
+        hallSlug: selectedHall?.slug,
+        bookingDate: formData.bookingDate,
+        startTime: formData.startTime,
+        endTime: formData.endTime,
+        eventName: formData.eventName,
+        eventType: formData.eventType,
+        expectedAttendees: Number(formData.expectedAttendees),
+        specialRequests: formData.specialRequests,
+        roomLayout,
+        setupMinutes,
+        cleanupMinutes,
+        equipmentQuantities,
+      });
+      const returnUrl = `/request?hallId=${encodeURIComponent(formData.hallId)}`;
+      router.push(`/login?next=${encodeURIComponent(returnUrl)}`);
+      return;
+    }
+
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
@@ -487,6 +529,12 @@ export function StandaloneBookingForm({
           setupMinutes,
           cleanupMinutes,
           equipmentRequests: equipmentRequestsList,
+          preferredLanguage: lang,
+          reminderEnabled: reminderLeadHours !== 'none',
+          reminderLeadHours:
+            reminderLeadHours === 'default' || reminderLeadHours === 'none'
+              ? null
+              : Number(reminderLeadHours),
           allowDuplicateBooking,
           documents,
         }),
@@ -508,6 +556,7 @@ export function StandaloneBookingForm({
         return;
       }
 
+      clearBookingDraft();
       router.push(`/request/confirmation?ref=${encodeURIComponent(data.referenceNumber)}`);
     } catch {
       setSubmitError('Network error while submitting request.');
@@ -552,16 +601,54 @@ export function StandaloneBookingForm({
             <span className="flex items-center gap-2">
               <LogIn className="w-4 h-4 shrink-0 text-[#1A3B2B]" />
               <span>
-                Have a citizen account? Sign in to pre-fill your contact info and manage pending requests.
+                <strong>Sign in required:</strong> Please sign in or create a citizen account before submitting a hall booking request. Any details you enter here will be preserved.
               </span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <Link href="/login?next=/request">
+              <Link
+                href={`/login?next=${encodeURIComponent(`/request?hallId=${formData.hallId}`)}`}
+                onClick={() =>
+                  saveBookingDraft({
+                    hallId: formData.hallId,
+                    hallSlug: selectedHall?.slug,
+                    bookingDate: formData.bookingDate,
+                    startTime: formData.startTime,
+                    endTime: formData.endTime,
+                    eventName: formData.eventName,
+                    eventType: formData.eventType,
+                    expectedAttendees: Number(formData.expectedAttendees),
+                    specialRequests: formData.specialRequests,
+                    roomLayout,
+                    setupMinutes,
+                    cleanupMinutes,
+                    equipmentQuantities,
+                  })
+                }
+              >
                 <Button type="button" variant="outline" size="sm" className="text-xs">
                   Sign In
                 </Button>
               </Link>
-              <Link href="/signup?next=/request">
+              <Link
+                href={`/signup?next=${encodeURIComponent(`/request?hallId=${formData.hallId}`)}`}
+                onClick={() =>
+                  saveBookingDraft({
+                    hallId: formData.hallId,
+                    hallSlug: selectedHall?.slug,
+                    bookingDate: formData.bookingDate,
+                    startTime: formData.startTime,
+                    endTime: formData.endTime,
+                    eventName: formData.eventName,
+                    eventType: formData.eventType,
+                    expectedAttendees: Number(formData.expectedAttendees),
+                    specialRequests: formData.specialRequests,
+                    roomLayout,
+                    setupMinutes,
+                    cleanupMinutes,
+                    equipmentQuantities,
+                  })
+                }
+              >
                 <Button type="button" variant="secondary" size="sm" className="text-xs">
                   Create Account
                 </Button>
@@ -1177,9 +1264,11 @@ export function StandaloneBookingForm({
             name="requesterEmail"
             type="email"
             required
-            value={requesterEmail}
+            readOnly={Boolean(user?.email)}
+            value={user?.email || requesterEmail}
             onChange={handleChange}
             error={formErrors.requesterEmail}
+            helperText={user?.email ? 'Verified account email (used as contact & Reply-To).' : undefined}
           />
           <Input
             label="Phone Number"
@@ -1207,6 +1296,52 @@ export function StandaloneBookingForm({
         />
 
         <DocumentUploadField documents={documents} onChange={setDocuments} />
+
+        <div className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="preferred-language-select"
+              className="block text-xs font-semibold text-[#1C1917]"
+            >
+              Preferred Language for Notices &amp; Emails
+            </label>
+            <p className="text-[11px] text-[#615B52] mb-1.5">
+              Emails, status updates, and payment notices use this language.
+            </p>
+            <select
+              id="preferred-language-select"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLanguage)}
+              className="w-full h-9 px-3 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+            >
+              <option value="en">English</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="reminder-preference-select"
+              className="block text-xs font-semibold text-[#1C1917]"
+            >
+              Pre-Event Reminder Preference
+            </label>
+            <p className="text-[11px] text-[#615B52] mb-1.5">
+              Choose when to receive your venue access &amp; setup reminder email.
+            </p>
+            <select
+              id="reminder-preference-select"
+              value={reminderLeadHours}
+              onChange={(e) => setReminderLeadHours(e.target.value)}
+              className="w-full h-9 px-3 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+            >
+              <option value="default">Standard Reminder (24 hours before)</option>
+              <option value="48">48 hours before event</option>
+              <option value="12">12 hours before event</option>
+              <option value="none">No pre-event reminder</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {bookingMode === 'RECURRING' && recurringPreview ? (() => {

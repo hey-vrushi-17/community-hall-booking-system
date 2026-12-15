@@ -41,6 +41,27 @@ export interface Hall {
     close: string;
     days: string;
   };
+  accessibility?: VenueAccessibilityDetails;
+}
+
+export type AccessibilityNeedKey =
+  | 'entrances'
+  | 'restrooms'
+  | 'parking'
+  | 'seating'
+  | 'assistance';
+
+export interface VenueAccessibilityFeature {
+  available: boolean;
+  summary: string;
+}
+
+export interface VenueAccessibilityDetails {
+  entrances: VenueAccessibilityFeature;
+  restrooms: VenueAccessibilityFeature;
+  parking: VenueAccessibilityFeature;
+  seating: VenueAccessibilityFeature;
+  assistance: VenueAccessibilityFeature;
 }
 
 export interface UploadedBookingDocument {
@@ -156,6 +177,15 @@ export interface BookingPaymentRecord {
 
 
 
+export type CleanlinessRating = 'GOOD' | 'FAIR' | 'NEEDS_CLEANING';
+export type EquipmentConditionRating = 'INTACT' | 'MINOR_WEAR' | 'DAMAGED';
+
+export interface InspectionChecklistEntry {
+  id: string;
+  label: string;
+  checked: boolean;
+}
+
 export interface DamageReport {
   id: string;
   bookingId: string;
@@ -165,6 +195,9 @@ export interface DamageReport {
   inspectionStage?: InspectionStage;
   inspectionDate: string;
   status: DamageReportStatus;
+  cleanlinessRating?: CleanlinessRating;
+  equipmentCondition?: EquipmentConditionRating;
+  inspectionChecklist?: InspectionChecklistEntry[];
   beforeConditionNotes?: string | null;
   beforeEvidence?: UploadedBookingDocument[];
   damageDescription: string;
@@ -210,6 +243,14 @@ export interface Booking {
     id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
     quantity: number;
   }>;
+  preferredLanguage?: 'en' | 'kn';
+  reminderEnabled?: boolean;
+  reminderLeadHours?: number | null;
+  reminderSentAt?: string | null;
+  retentionStatus?: RetentionRecordStatus;
+  retentionReviewedAt?: string | null;
+  retentionReviewedBy?: string | null;
+  retentionNotes?: string | null;
   
   // Schedule
   startTime: string; // ISO 8601
@@ -391,6 +432,7 @@ export interface HallFilters {
   minCapacity?: number;
   maxCapacity?: number;
   amenities?: string[];
+  accessibilityNeeds?: AccessibilityNeedKey[];
   date?: string;
 }
 
@@ -742,6 +784,8 @@ export interface SystemSettings {
   sendApprovalEmails: boolean;
   sendMaintenanceImpactEmails: boolean;
   sendFeedbackInvitations: boolean;
+  sendEventReminders?: boolean;
+  eventReminderLeadHours?: number;
   generalPolicyNotes: string;
   updatedBy?: string;
   updatedAt: string;
@@ -856,4 +900,38 @@ export interface OperationalChecklistSummary {
     OperationalChecklistCategory,
     { total: number; completed: number; issuesCount: number }
   >;
+}
+
+export type RetentionRecordStatus = 'ACTIVE' | 'ARCHIVED' | 'REMOVED';
+
+export interface DataRetentionPolicy {
+  approvedBookingRetentionDays: number;
+  closedBookingRetentionDays: number;
+  documentRetentionDays: number;
+  autoArchiveEnabled: boolean;
+  policyVersion: string;
+  updatedBy?: string | null;
+  updatedAt: string;
+}
+
+export interface RetentionReviewCandidate {
+  bookingId: string;
+  referenceNumber: string;
+  hallName: string;
+  eventName: string;
+  bookingStatus: BookingStatus;
+  requesterName: string;
+  requesterEmail: string;
+  eventEndTime: string;
+  createdAt: string;
+  ageDays: number;
+  applicableRetentionDays: number;
+  documentRetentionDays: number;
+  documentCount: number;
+  bookingDueForRetention: boolean;
+  documentsDueForRetention: boolean;
+  retentionStatus: RetentionRecordStatus;
+  retentionReviewedAt?: string | null;
+  retentionReviewedBy?: string | null;
+  retentionNotes?: string | null;
 }

@@ -104,14 +104,22 @@ export async function GET(request: NextRequest) {
     if (ticket.bookingReference) {
       const b = await getBookingByReference(ticket.bookingReference);
       if (b) {
-        linkedBooking = {
-          referenceNumber: b.referenceNumber,
-          hallName: b.hallName,
-          eventName: b.eventName,
-          status: b.status,
-          startTime: b.startTime,
-          endTime: b.endTime,
-        };
+        const canViewLinkedBooking =
+          isAdmin ||
+          Boolean(userId && b.userId && userId === b.userId) ||
+          Boolean(userEmail && userEmail === b.requesterEmail.toLowerCase()) ||
+          Boolean(verifyEmail && verifyEmail === b.requesterEmail.toLowerCase());
+
+        if (canViewLinkedBooking) {
+          linkedBooking = {
+            referenceNumber: b.referenceNumber,
+            hallName: b.hallName,
+            eventName: b.eventName,
+            status: b.status,
+            startTime: b.startTime,
+            endTime: b.endTime,
+          };
+        }
       }
     }
 

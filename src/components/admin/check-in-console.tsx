@@ -343,7 +343,7 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
               <span>Verify Booking by Reference or QR Code</span>
             </h2>
             <p className="text-xs text-[#615B52]">
-              Enter a booking reference (e.g. CHB-...), paste a QR code payload/tracking link, or scan with your camera.
+              Enter a booking reference (e.g. REQ-...), paste a QR code payload/tracking link, or scan with your camera.
             </p>
           </div>
           {!scannerOpen ? (
@@ -372,7 +372,7 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
               type="text"
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
-              placeholder="Enter reference (CHB-...) or QR payload"
+              placeholder="Enter reference (REQ-...) or QR payload"
               className="w-full h-10 pl-9 pr-3 rounded-md border border-[#D8CBB8] bg-[#FBF9F5] text-sm text-[#1C1917]"
             />
           </div>

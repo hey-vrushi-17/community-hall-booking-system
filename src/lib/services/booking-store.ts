@@ -395,7 +395,7 @@ class BookingDataStore {
         throw new DatabaseSetupError('Supabase client is unavailable.');
       }
 
-      const insertPayload = {
+      const baseInsertPayload = {
         id: generatedId,
         reference_number: referenceNumber,
         hall_id: data.hallId,
@@ -408,29 +408,81 @@ class BookingDataStore {
         event_type: data.eventType,
         expected_attendees: Number(data.expectedAttendees),
         special_requests: data.specialRequests?.trim() || null,
-        room_layout: data.roomLayout || null,
-        setup_minutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
-        cleanup_minutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
-        equipment_requests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
         start_time: startDateTime,
         end_time: endDateTime,
         status: 'PENDING' as const,
       };
 
+      const insertPayload = {
+        ...baseInsertPayload,
+        room_layout: data.roomLayout || null,
+        setup_minutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
+        cleanup_minutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
+        equipment_requests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
+        preferred_language: (data.preferredLanguage === 'kn' ? 'kn' : 'en') as 'en' | 'kn',
+        reminder_enabled: data.reminderEnabled !== false,
+        reminder_lead_hours:
+          typeof data.reminderLeadHours === 'number' ? data.reminderLeadHours : null,
+      };
+
+      const isMissingColumnError = (err: { code?: string; message?: string } | null | undefined) => {
+        if (!err) return false;
+        return (
+          err.code === 'PGRST204' ||
+          err.code === '42703' ||
+          /column|schema cache/i.test(err.message || '')
+        );
+      };
+
       // If using service_role or authenticated user, we can select the row back;
       // if unauthenticated anon without service_role, insert without .select() to respect strict SELECT RLS.
       if (adminClient || toNullableUuid(userId)) {
-        const { data: inserted, error } = await supabase
+        let { data: inserted, error } = await supabase
           .from('bookings')
           .insert(insertPayload)
           .select('*, halls(name)')
           .single();
+
+        if (error && isMissingColumnError(error)) {
+          console.warn(
+            'bookings table missing optional migration columns; retrying with core schema payload:',
+            error.message
+          );
+          const fallbackRes = await supabase
+            .from('bookings')
+            .insert(baseInsertPayload)
+            .select('*, halls(name)')
+            .single();
+          inserted = fallbackRes.data;
+          error = fallbackRes.error;
+        }
 
         if (error || !inserted) {
           throw new Error(`Database error saving booking request: ${error?.message || 'Unknown error'}`);
         }
 
         const created = mapBookingFromDb(inserted as unknown as DatabaseBookingRow, hallName);
+        if (created.roomLayout === undefined && insertPayload.room_layout) {
+          created.roomLayout = insertPayload.room_layout;
+        }
+        if (created.setupMinutes === undefined) {
+          created.setupMinutes = insertPayload.setup_minutes;
+        }
+        if (created.cleanupMinutes === undefined) {
+          created.cleanupMinutes = insertPayload.cleanup_minutes;
+        }
+        if (created.equipmentRequests === undefined) {
+          created.equipmentRequests = insertPayload.equipment_requests;
+        }
+        if (created.preferredLanguage === undefined) {
+          created.preferredLanguage = insertPayload.preferred_language;
+        }
+        if (created.reminderEnabled === undefined) {
+          created.reminderEnabled = insertPayload.reminder_enabled;
+        }
+        if (created.reminderLeadHours === undefined && insertPayload.reminder_lead_hours !== null) {
+          created.reminderLeadHours = insertPayload.reminder_lead_hours;
+        }
         await this.recordAuditEvent({
           actorId: toNullableUuid(userId),
           actorEmail: insertPayload.requester_email,
@@ -450,7 +502,15 @@ class BookingDataStore {
         return created;
       }
 
-      const { error } = await supabase.from('bookings').insert(insertPayload);
+      let { error } = await supabase.from('bookings').insert(insertPayload);
+      if (error && isMissingColumnError(error)) {
+        console.warn(
+          'bookings table missing optional migration columns; retrying anon insert with core schema payload:',
+          error.message
+        );
+        const fallbackRes = await supabase.from('bookings').insert(baseInsertPayload);
+        error = fallbackRes.error;
+      }
       if (error) {
         throw new Error(`Database error saving booking request: ${error.message}`);
       }
@@ -492,6 +552,9 @@ class BookingDataStore {
         setupMinutes: insertPayload.setup_minutes,
         cleanupMinutes: insertPayload.cleanup_minutes,
         equipmentRequests: insertPayload.equipment_requests,
+        preferredLanguage: insertPayload.preferred_language as 'en' | 'kn',
+        reminderEnabled: insertPayload.reminder_enabled,
+        reminderLeadHours: insertPayload.reminder_lead_hours,
         startTime: startDateTime,
         endTime: endDateTime,
         status: 'PENDING',
@@ -523,6 +586,10 @@ class BookingDataStore {
       setupMinutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
       cleanupMinutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
       equipmentRequests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
+      preferredLanguage: data.preferredLanguage === 'kn' ? 'kn' : 'en',
+      reminderEnabled: data.reminderEnabled !== false,
+      reminderLeadHours:
+        typeof data.reminderLeadHours === 'number' ? data.reminderLeadHours : null,
       startTime: startDateTime,
       endTime: endDateTime,
       status: 'PENDING',

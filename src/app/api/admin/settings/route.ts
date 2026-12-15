@@ -22,6 +22,8 @@ const settingsSchema = z
     sendApprovalEmails: z.boolean(),
     sendMaintenanceImpactEmails: z.boolean(),
     sendFeedbackInvitations: z.boolean(),
+    sendEventReminders: z.boolean().optional().default(true),
+    eventReminderLeadHours: z.coerce.number().int().min(1).max(168).optional().default(24),
     generalPolicyNotes: z.string().trim().max(2000),
   })
   .refine((d) => d.defaultClosingHour > d.defaultOpeningHour, {

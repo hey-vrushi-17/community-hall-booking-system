@@ -8,14 +8,19 @@ import {
   ShieldCheck,
   CheckCircle2,
   ChevronRight,
-  Info,
   AlertTriangle,
   Navigation,
   ExternalLink,
+  Accessibility,
 } from 'lucide-react';
+import {
+  ACCESSIBILITY_NEED_OPTIONS,
+  getEffectiveHallAccessibility,
+} from '@/lib/utils/accessibility';
 import { Suspense } from 'react';
 import { DatabaseSetupError, getHallBySlug } from '@/lib/services/hall-service';
 import { HallDetailsInteractive } from '@/components/halls/hall-details-interactive';
+import { VenuePoliciesCard } from '@/components/halls/venue-policies-card';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
 import { SITE_CONFIG } from '@/lib/config/site-config';
 import { rethrowNextControlFlowError } from '@/lib/supabase/config';
@@ -89,6 +94,7 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
   }
 
   const verification = await getVenueVerificationForHall(hall.id);
+  const accessibilityDetails = getEffectiveHallAccessibility(hall);
 
   const primaryImage = hall.images[0] || {
     url: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1200&q=80',
@@ -232,6 +238,44 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
             </section>
 
             <section className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">
+              <div className="flex items-center gap-2">
+                <Accessibility className="w-5 h-5 text-[#1A3B2B]" />
+                <h2 className="text-lg font-bold text-[#1C1917] tracking-tight">
+                  Venue Accessibility Details
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {ACCESSIBILITY_NEED_OPTIONS.map((opt) => {
+                  const feature = accessibilityDetails[opt.key];
+                  return (
+                    <div
+                      key={opt.key}
+                      className={`p-3.5 rounded-lg border text-xs space-y-1.5 ${
+                        feature.available
+                          ? 'bg-[#EBF3EE]/60 border-[#C6DFCE]'
+                          : 'bg-[#FBF9F5] border-[#E5DFD5]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1C1917]">{opt.label}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            feature.available
+                              ? 'bg-[#1A3B2B] text-white'
+                              : 'bg-[#F3EFE8] text-[#615B52]'
+                          }`}
+                        >
+                          {feature.available ? 'Available' : 'Limited'}
+                        </span>
+                      </div>
+                      <p className="text-[#4D4841] leading-relaxed">{feature.summary}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">
               <h2 className="text-lg font-bold text-[#1C1917] tracking-tight">
                 Available Room Layouts &amp; Equipment Add-Ons
               </h2>
@@ -287,17 +331,7 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
               </div>
             </section>
 
-            <section className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">
-              <h2 className="text-lg font-bold text-[#1C1917] tracking-tight flex items-center gap-2">
-                <Info className="w-5 h-5 text-[#C85A32]" />
-                Facility Usage Guidelines &amp; Municipal Policies
-              </h2>
-              <ul className="space-y-2 text-xs text-[#615B52] list-disc list-inside leading-relaxed">
-                {hall.rulesAndPolicies.map((rule, idx) => (
-                  <li key={idx}>{rule}</li>
-                ))}
-              </ul>
-            </section>
+            <VenuePoliciesCard rulesAndPolicies={hall.rulesAndPolicies} />
           </div>
 
           <div className="space-y-6">

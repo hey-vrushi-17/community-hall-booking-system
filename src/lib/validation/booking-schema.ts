@@ -46,6 +46,9 @@ export const bookingFormSchema = z
     }),
     marketingOptIn: z.boolean().optional().default(false),
     allowDuplicateBooking: z.boolean().optional().default(false),
+    preferredLanguage: z.enum(['en', 'kn']).optional(),
+    reminderEnabled: z.boolean().optional(),
+    reminderLeadHours: z.coerce.number().int().min(1).max(168).nullable().optional(),
     estimatedTotal: z.coerce.number().nonnegative().optional(),
     roomLayout: z
       .enum(['THEATER', 'CLASSROOM', 'BANQUET', 'U_SHAPE', 'OPEN_FLOOR'])

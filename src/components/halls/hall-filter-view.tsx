@@ -17,11 +17,15 @@ import {
   Users,
   Share2,
 } from 'lucide-react';
-import { Hall } from '@/types';
+import { AccessibilityNeedKey, Hall } from '@/types';
 import { HallCard } from './hall-card';
 import { HallCompareModal } from './hall-compare-modal';
 import { Button } from '@/components/ui/button';
 import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
+import {
+  ACCESSIBILITY_NEED_OPTIONS,
+  matchesAccessibilityNeeds,
+} from '@/lib/utils/accessibility';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 
 export type HallSortOption =
@@ -43,6 +47,7 @@ export interface HallFilterViewProps {
   initialGuests?: string;
   initialAmenities?: string[];
   initialAccessibleOnly?: boolean;
+  initialAccessibilityNeeds?: AccessibilityNeedKey[];
   initialSort?: string;
 }
 
@@ -63,6 +68,7 @@ export function HallFilterView({
   initialGuests = '',
   initialAmenities = [],
   initialAccessibleOnly = false,
+  initialAccessibilityNeeds = [],
   initialSort = 'recommended',
 }: HallFilterViewProps) {
   const districtOptions = React.useMemo(() => {
@@ -93,6 +99,8 @@ export function HallFilterView({
   const [selectedNeighborhood, setSelectedNeighborhood] = React.useState<string>(resolvedInitialDistrict);
   const [selectedAmenities, setSelectedAmenities] = React.useState<string[]>(initialAmenities);
   const [accessibleOnly, setAccessibleOnly] = React.useState<boolean>(initialAccessibleOnly);
+  const [selectedAccessibilityNeeds, setSelectedAccessibilityNeeds] =
+    React.useState<AccessibilityNeedKey[]>(initialAccessibilityNeeds);
   const [sortBy, setSortBy] = React.useState<HallSortOption>(
     (['recommended', 'price_asc', 'price_desc', 'capacity_desc', 'capacity_asc', 'availability'].includes(
       initialSort
@@ -234,6 +242,12 @@ export function HallFilterView({
     );
   };
 
+  const toggleAccessibilityNeed = (need: AccessibilityNeedKey) => {
+    setSelectedAccessibilityNeeds((prev) =>
+      prev.includes(need) ? prev.filter((n) => n !== need) : [...prev, need]
+    );
+  };
+
   const resetFilters = () => {
     setSearch('');
     setCapacityRange('all');
@@ -241,6 +255,7 @@ export function HallFilterView({
     setSelectedNeighborhood('all');
     setSelectedAmenities([]);
     setAccessibleOnly(false);
+    setSelectedAccessibilityNeeds([]);
     setSortBy('recommended');
     setSelectedDate('');
     setDateAvailability(null);
@@ -271,6 +286,9 @@ export function HallFilterView({
     if (accessibleOnly) {
       params.set('accessible', '1');
     }
+    if (selectedAccessibilityNeeds.length > 0) {
+      params.set('accessibility', selectedAccessibilityNeeds.join(','));
+    }
     if (sortBy && sortBy !== 'recommended') {
       params.set('sort', sortBy);
     }
@@ -285,6 +303,7 @@ export function HallFilterView({
     minGuests,
     selectedAmenities,
     accessibleOnly,
+    selectedAccessibilityNeeds,
     sortBy,
   ]);
 
@@ -318,10 +337,13 @@ export function HallFilterView({
       }
 
       if (accessibleOnly) {
-        const hasAccessibility = hall.amenities.some((a) =>
-          /wheelchair|accessible|ramp|lift|elevator|step-free/i.test(a)
-        );
-        if (!hasAccessibility) {
+        if (!matchesAccessibilityNeeds(hall, ['entrances'])) {
+          return false;
+        }
+      }
+
+      if (selectedAccessibilityNeeds.length > 0) {
+        if (!matchesAccessibilityNeeds(hall, selectedAccessibilityNeeds)) {
           return false;
         }
       }
@@ -387,6 +409,7 @@ export function HallFilterView({
     minGuests,
     selectedNeighborhood,
     accessibleOnly,
+    selectedAccessibilityNeeds,
     selectedAmenities,
     selectedDate,
     dateAvailability,
@@ -399,6 +422,7 @@ export function HallFilterView({
     (minGuests.trim() !== '' && Number(minGuests) > 0) ||
     selectedNeighborhood !== 'all' ||
     accessibleOnly ||
+    selectedAccessibilityNeeds.length > 0 ||
     selectedAmenities.length > 0 ||
     selectedDate !== '' ||
     sortBy !== 'recommended';
@@ -583,6 +607,38 @@ export function HallFilterView({
             <span>{dateError}</span>
           </div>
         )}
+
+        {/* Accessibility Needs Filter Chips */}
+        <div className="mt-4 pt-3.5 border-t border-[#E5DFD5]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="text-xs font-semibold text-[#8A8275] uppercase tracking-wider shrink-0 flex items-center gap-1">
+              <Accessibility className="w-3.5 h-3.5 text-[#1A3B2B]" />
+              <span>Accessibility Needs:</span>
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {ACCESSIBILITY_NEED_OPTIONS.map((opt) => {
+                const isSelected = selectedAccessibilityNeeds.includes(opt.key);
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => toggleAccessibilityNeed(opt.key)}
+                    aria-pressed={isSelected}
+                    title={opt.description}
+                    className={`inline-flex items-center text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                      isSelected
+                        ? 'bg-[#1A3B2B] text-white border-[#1A3B2B] font-medium'
+                        : 'bg-[#FBF9F5] text-[#4D4841] border-[#E5DFD5] hover:border-[#1A3B2B]/50 hover:text-[#1C1917]'
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3 h-3 mr-1" />}
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
 
         {/* Amenity Filter Chips */}
         <div className="mt-4 pt-3.5 border-t border-[#E5DFD5]">

@@ -3,9 +3,24 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { bookingStore } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
-import { formatDateInAppTz, formatTimeInAppTz } from '@/lib/utils/timezone';
+import { getSystemSettings } from '@/lib/services/settings-store';
+import { checkSlotAvailability } from '@/lib/services/availability-service';
+import { APP_TIMEZONE } from '@/lib/config/site-config';
+import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 
 export const WAITLIST_CLAIM_WINDOW_HOURS = 4;
+
+function format24HourHHMMInAppTz(iso: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: APP_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(iso));
+  const hour = parts.find((p) => p.type === 'hour')?.value || '00';
+  const minute = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${hour === '24' ? '00' : hour}:${minute}`;
+}
 
 interface DatabaseWaitlistRow {
   id: string;
@@ -246,22 +261,17 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
   hallId: string;
   startTimeIso: string;
   endTimeIso: string;
+  responseWindowHours?: number;
 }): Promise<WaitlistEntry | null> {
-  const localDate = formatDateInAppTz(params.startTimeIso, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  // formatDateInAppTz with en-US may return MM/DD/YYYY; parse YYYY-MM-DD in Asia/Kolkata safely
   const yyyyMmDd = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
+    timeZone: APP_TIMEZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(new Date(params.startTimeIso));
 
-  const openStartHHMM = formatTimeInAppTz(params.startTimeIso);
-  const openEndHHMM = formatTimeInAppTz(params.endTimeIso);
+  const openStartHHMM = format24HourHHMMInAppTz(params.startTimeIso);
+  const openEndHHMM = format24HourHHMMInAppTz(params.endTimeIso);
 
   const all = await getAllWaitlistEntries();
   const nowMs = Date.now();
@@ -283,7 +293,8 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
     }
   }
 
-  const next = all.find(
+  // Find next eligible WAITING user whose requested slot is genuinely available
+  const candidates = all.filter(
     (w) =>
       w.hallId === params.hallId &&
       w.bookingDate === yyyyMmDd &&
@@ -292,14 +303,30 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
       w.endTime > openStartHHMM
   );
 
+  let next: WaitlistEntry | null = null;
+  for (const candidate of candidates) {
+    const startDt = zonedLocalToUtcDate(candidate.bookingDate, candidate.startTime);
+    const endDt = zonedLocalToUtcDate(candidate.bookingDate, candidate.endTime);
+    const availability = await checkSlotAvailability(candidate.hallId, startDt, endDt);
+    if (availability.isAvailable) {
+      next = candidate;
+      break;
+    }
+  }
+
   if (!next) {
-    void localDate;
     return null;
+  }
+
+  let claimWindowHours = params.responseWindowHours;
+  if (typeof claimWindowHours !== 'number' || claimWindowHours <= 0) {
+    const settings = await getSystemSettings().catch(() => null);
+    claimWindowHours = settings?.waitlistClaimWindowHours || WAITLIST_CLAIM_WINDOW_HOURS;
   }
 
   const nowIso = new Date().toISOString();
   const expiresIso = new Date(
-    Date.now() + WAITLIST_CLAIM_WINDOW_HOURS * 60 * 60 * 1000
+    Date.now() + claimWindowHours * 60 * 60 * 1000
   ).toISOString();
 
   const updated: WaitlistEntry = {
@@ -313,8 +340,130 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
   return persistWaitlistEntry(
     updated,
     'WAITLIST_NOTIFIED',
-    `Notified next waitlist user ${updated.requesterEmail} for ${updated.hallName} on ${updated.bookingDate} (expires ${expiresIso})`
+    `Notified next waitlist user ${updated.requesterEmail} for ${updated.hallName} on ${updated.bookingDate} (${claimWindowHours}h window, expires ${expiresIso})`
   );
+}
+
+export async function claimWaitlistSlot(params: {
+  waitlistId: string;
+  userId?: string | null;
+  requesterEmail?: string | null;
+  eventName?: string;
+  eventType?:
+    | 'Community Meeting'
+    | 'Cultural & Heritage Celebration'
+    | 'Private Gathering / Banquet'
+    | 'Civic / Non-profit Workshop'
+    | 'Performance / Rehearsal'
+    | 'Educational Seminar'
+    | 'Other Civic Event';
+  expectedAttendees?: number;
+}): Promise<
+  | { success: true; entry: WaitlistEntry; bookingId: string; referenceNumber: string }
+  | { success: false; status: number; error: string }
+> {
+  const all = await getAllWaitlistEntries();
+  const entry = all.find((w) => w.id === params.waitlistId);
+  if (!entry) {
+    return { success: false, status: 404, error: 'Waitlist entry not found.' };
+  }
+
+  const emailMatch =
+    params.requesterEmail &&
+    entry.requesterEmail.toLowerCase() === params.requesterEmail.trim().toLowerCase();
+  const userMatch = params.userId && entry.userId && entry.userId === params.userId;
+  if (!emailMatch && !userMatch) {
+    return {
+      success: false,
+      status: 403,
+      error: 'You do not have permission to claim this waitlist entry.',
+    };
+  }
+
+  if (entry.status !== 'NOTIFIED') {
+    return {
+      success: false,
+      status: 409,
+      error: `Waitlist entry is currently ${entry.status} and cannot be claimed.`,
+    };
+  }
+
+  const nowMs = Date.now();
+  if (entry.expiresAt && new Date(entry.expiresAt).getTime() < nowMs) {
+    await persistWaitlistEntry(
+      { ...entry, status: 'EXPIRED', updatedAt: new Date().toISOString() },
+      'WAITLIST_EXPIRED',
+      `Waitlist claim window expired for ${entry.requesterEmail} (${entry.hallName} on ${entry.bookingDate})`
+    );
+    const startDt = zonedLocalToUtcDate(entry.bookingDate, entry.startTime);
+    const endDt = zonedLocalToUtcDate(entry.bookingDate, entry.endTime);
+    await notifyNextWaitlistForOpenedSlot({
+      hallId: entry.hallId,
+      startTimeIso: startDt.toISOString(),
+      endTimeIso: endDt.toISOString(),
+    }).catch(() => null);
+    return {
+      success: false,
+      status: 410,
+      error: 'Your waitlist response window has expired; the slot has been offered to the next eligible user.',
+    };
+  }
+
+  // Recheck live availability before accepting the request
+  const startDt = zonedLocalToUtcDate(entry.bookingDate, entry.startTime);
+  const endDt = zonedLocalToUtcDate(entry.bookingDate, entry.endTime);
+  const availability = await checkSlotAvailability(entry.hallId, startDt, endDt);
+  if (!availability.isAvailable) {
+    return {
+      success: false,
+      status: 409,
+      error:
+        availability.message ||
+        'This time slot is no longer available and cannot be accepted.',
+    };
+  }
+
+  const hall = await getHallById(entry.hallId);
+  const booking = await bookingStore.createBookingRequest(
+    {
+      hallId: entry.hallId,
+      requesterName: entry.requesterName,
+      requesterEmail: entry.requesterEmail,
+      requesterPhone: entry.requesterPhone || '0000000000',
+      eventName: params.eventName?.trim() || `${entry.hallName} Reservation`,
+      eventType: params.eventType || 'Community Meeting',
+      expectedAttendees: Math.min(
+        hall?.capacity || 50,
+        Math.max(1, params.expectedAttendees || 25)
+      ),
+      bookingDate: entry.bookingDate,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      agreeToTerms: true,
+      marketingOptIn: false,
+      allowDuplicateBooking: false,
+      equipmentRequests: [],
+      documents: [],
+    },
+    params.userId || entry.userId
+  );
+
+  const converted = await persistWaitlistEntry(
+    {
+      ...entry,
+      status: 'CONVERTED',
+      updatedAt: new Date().toISOString(),
+    },
+    'WAITLIST_CONVERTED',
+    `Waitlist entry claimed and converted to booking ${booking.referenceNumber}`
+  );
+
+  return {
+    success: true,
+    entry: converted,
+    bookingId: booking.id,
+    referenceNumber: booking.referenceNumber,
+  };
 }
 
 export async function markWaitlistConvertedIfMatching(params: {

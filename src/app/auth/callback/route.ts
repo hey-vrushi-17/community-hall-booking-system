@@ -2,14 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
-
-function sanitizeNext(nextParam: string | null): string {
-  if (!nextParam) return '/my-requests';
-  if (nextParam.startsWith('/') && !nextParam.startsWith('//')) {
-    return nextParam;
-  }
-  return '/my-requests';
-}
+import { sanitizeRedirectPath } from '@/lib/auth/redirect';
 
 function resolveRedirectOrigin(request: NextRequest, fallbackOrigin: string): string {
   if (process.env.NODE_ENV === 'development') {
@@ -38,7 +31,7 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
   const oauthError = searchParams.get('error');
-  const safeNext = sanitizeNext(searchParams.get('next'));
+  const safeNext = sanitizeRedirectPath(searchParams.get('next'), '/my-requests');
   const redirectOrigin = resolveRedirectOrigin(request, origin);
 
   // Handle explicit OAuth cancellation or provider error (e.g. user clicked Cancel on Google)

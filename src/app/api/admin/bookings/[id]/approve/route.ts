@@ -55,9 +55,10 @@ export async function POST(
     }
 
     const hall = result.booking ? await getHallById(result.booking.hallId) : null;
-    const emailResult = result.booking
-      ? await sendBookingReceiptEmail(result.booking, hall, decisionNotes)
-      : { sent: false, reason: 'BOOKING_MISSING' };
+    const emailResult =
+      result.booking && result.booking.status === 'APPROVED'
+        ? await sendBookingReceiptEmail(result.booking, hall, decisionNotes)
+        : { sent: false, reason: 'BOOKING_NOT_APPROVED' };
 
     if (result.booking && !emailResult.sent) {
       try {

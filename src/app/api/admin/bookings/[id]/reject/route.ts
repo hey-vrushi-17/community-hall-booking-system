@@ -54,9 +54,10 @@ export async function POST(
       );
     }
 
-    const emailResult = result.booking
-      ? await sendBookingNotificationEmail('DECLINED', result.booking, decisionNotes)
-      : { sent: false, reason: 'BOOKING_MISSING' };
+    const emailResult =
+      result.booking && result.booking.status === 'REJECTED'
+        ? await sendBookingNotificationEmail('DECLINED', result.booking, decisionNotes)
+        : { sent: false, reason: 'BOOKING_NOT_REJECTED' };
 
     if (booking.status === 'APPROVED') {
       try {

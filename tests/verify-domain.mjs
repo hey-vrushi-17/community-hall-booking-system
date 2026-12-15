@@ -8,6 +8,7 @@ import {
   createMaintenanceWindow,
   cancelMaintenanceWindow,
   getAuditEvents,
+  confirmBookingCancellation,
 } from '../src/lib/services/booking-store';
 import {
   getAllHalls,
@@ -68,6 +69,51 @@ import {
   buildOutlookCalendarUrl,
   generateIcsContent,
 } from '../src/lib/utils/calendar-export';
+import {
+  getEffectiveHallAccessibility,
+  matchesAccessibilityNeeds,
+} from '../src/lib/utils/accessibility';
+import {
+  STATUS_NOTICES,
+  PAYMENT_INSTRUCTIONS,
+  translateVenuePolicy,
+} from '../src/lib/i18n/notices';
+import {
+  buildBookingEmailContent,
+  sendBookingNotificationEmail,
+  sendAdminNewBookingNoticeEmail,
+} from '../src/lib/services/email-service';
+import { getOutboxRecordForTests } from '../src/lib/services/notification-outbox';
+import {
+  updateDataRetentionPolicy,
+  evaluateBookingRetention,
+  executeRetentionAction,
+} from '../src/lib/services/data-retention-service';
+import { buildServiceStatusReportFromSignals } from '../src/lib/services/service-status';
+import {
+  buildBookingPassData,
+  generateBookingPassQrSvg,
+  generatePrintableBookingPassHtml,
+} from '../src/lib/services/booking-pass-service';
+import { parseBookingReferenceOrQr } from '../src/lib/services/checkin-store';
+import {
+  joinWaitlist,
+  notifyNextWaitlistForOpenedSlot,
+  claimWaitlistSlot,
+} from '../src/lib/services/waitlist-store';
+import {
+  getDamageReportsForUser,
+} from '../src/lib/services/damage-report-store';
+import {
+  createSupportTicket,
+  respondToSupportTicket,
+  getSupportTicketsForUser,
+} from '../src/lib/services/support-store';
+import {
+  buildEventReminderEmailContent,
+  processDueEventReminders,
+  updateBookingNotificationPreferences,
+} from '../src/lib/services/reminder-service';
 
 async function runVerification() {
   console.log('=== RUNNING CIVICSPACES SYSTEM VERIFICATION ===\n');
@@ -1069,6 +1115,465 @@ async function runVerification() {
       icsText.includes('STATUS:CONFIRMED') &&
       icsText.includes(calBooking.referenceNumber),
     'ICS calendar file includes valid VEVENT, booking reference, and venue details'
+  );
+
+  // 20. Verify Venue Accessibility Details & Filtering
+  const sampleAccHall = getEffectiveHallAccessibility(SAMPLE_HALLS[0]);
+  assert(
+    typeof sampleAccHall.entrances.available === 'boolean' &&
+      Boolean(sampleAccHall.entrances.summary) &&
+      typeof sampleAccHall.restrooms.available === 'boolean' &&
+      typeof sampleAccHall.parking.available === 'boolean' &&
+      typeof sampleAccHall.seating.available === 'boolean' &&
+      typeof sampleAccHall.assistance.available === 'boolean',
+    'Hall exposes structured accessibility details for entrances, restrooms, parking, seating, and assistance'
+  );
+
+  const customAccHall = await createHall({
+    name: 'Accessible Civic Center',
+    description: 'Fully accessible municipal hall with step-free entry and hearing loop.',
+    capacity: 120,
+    hourlyRate: 450,
+    location: 'Indiranagar',
+    address: '100 Feet Road, Indiranagar, Bengaluru',
+    neighborhood: 'Bengaluru Urban',
+    amenities: ['Wheelchair Accessible Entry', 'Parking'],
+    accessibility: {
+      entrances: { available: true, summary: 'Level entry with automatic doors.' },
+      restrooms: { available: false, summary: 'Restroom renovation pending.' },
+      parking: { available: true, summary: '4 accessible bays at front gate.' },
+      seating: { available: true, summary: '10 wheelchair spaces.' },
+      assistance: { available: true, summary: 'Staff & hearing loop available.' },
+    },
+  });
+
+  assert(
+    matchesAccessibilityNeeds(customAccHall, ['entrances', 'parking', 'assistance']) === true &&
+      matchesAccessibilityNeeds(customAccHall, ['entrances', 'restrooms']) === false,
+    'Accessibility filter matches halls by specific accessibility needs'
+  );
+
+  const filteredByAccessibility = await getAllHalls({
+    accessibilityNeeds: ['entrances', 'restrooms'],
+  });
+  assert(
+    !filteredByAccessibility.some((h) => h.id === customAccHall.id),
+    'getAllHalls excludes halls missing any requested accessibility need'
+  );
+
+  // 21. Verify Language Support for Notices (Booking Emails, Status, Payment, Policies)
+  const knBooking = await createBookingRequest({
+    hallId: accessHall.id,
+    userId: 'kn-user-1',
+    requesterName: 'Deepak Hegde',
+    requesterEmail: 'deepak.hegde@civic.example',
+    requesterPhone: '9845054321',
+    eventName: 'Kannada Rajyotsava Program',
+    eventType: 'Cultural & Heritage Celebration',
+    expectedAttendees: 60,
+    bookingDate: '2027-08-15',
+    startTime: '10:00',
+    endTime: '13:00',
+    preferredLanguage: 'kn',
+  });
+  assert(
+    knBooking.preferredLanguage === 'kn',
+    'Booking persists user preferredLanguage (kn)'
+  );
+
+  const knEmail = buildBookingEmailContent('APPROVED', knBooking);
+  const enEmail = buildBookingEmailContent('APPROVED', knBooking, undefined, 'en');
+  assert(
+    knEmail.subject.includes('ಬುಕಿಂಗ್ ವಿನಂತಿ ಅನುಮೋದಿಸಲಾಗಿದೆ') &&
+      knEmail.text.includes('ನಮಸ್ಕಾರ') &&
+      enEmail.subject.includes('Booking Request Approved'),
+    'Booking emails render in the user preferred language (Kannada & English)'
+  );
+
+  const knPolicy = translateVenuePolicy('Standard municipal quiet hours apply after 10:00 PM.', 'kn');
+  assert(
+    STATUS_NOTICES.kn.APPROVED.label.includes('ಅನುಮೋದಿತ') &&
+      PAYMENT_INSTRUCTIONS.kn.refundConditions.length === 4 &&
+      knPolicy.includes('ರಾತ್ರಿ 10:00'),
+    'Status notices, payment instructions, and venue policies translate into Kannada'
+  );
+
+  // 22. Verify Data Retention Controls (Policy, Review, Archive, Remove)
+  const retentionPolicy = await updateDataRetentionPolicy(
+    {
+      approvedBookingRetentionDays: 365,
+      closedBookingRetentionDays: 90,
+      documentRetentionDays: 30,
+      autoArchiveEnabled: true,
+      policyVersion: '2026.2',
+    },
+    { id: 'admin-1', email: 'compliance@civic.example' }
+  );
+  assert(
+    retentionPolicy.approvedBookingRetentionDays === 365 &&
+      retentionPolicy.documentRetentionDays === 30,
+    'Staff can update retention periods for bookings and uploaded documents'
+  );
+
+  const oldBooking = await createBookingRequest({
+    hallId: accessHall.id,
+    userId: 'ret-user-1',
+    requesterName: 'Suresh Menon',
+    requesterEmail: 'suresh.menon@civic.example',
+    requesterPhone: '9845077777',
+    eventName: 'Old Neighbourhood Forum',
+    eventType: 'Community Meeting',
+    expectedAttendees: 30,
+    bookingDate: '2025-01-10',
+    startTime: '10:00',
+    endTime: '12:00',
+  });
+  oldBooking.createdAt = '2025-01-10T10:00:00Z';
+  oldBooking.documents = [
+    {
+      id: 'doc-ret-1',
+      name: 'id-proof.pdf',
+      path: 'submissions/id-proof.pdf',
+      size: 1024,
+      mimeType: 'application/pdf',
+    },
+  ];
+
+  const evalCandidate = evaluateBookingRetention(
+    oldBooking,
+    retentionPolicy,
+    1,
+    new Date('2026-12-14T00:00:00Z')
+  );
+  assert(
+    evalCandidate.bookingDueForRetention === true &&
+      evalCandidate.documentsDueForRetention === true,
+    'Retention evaluation flags expired booking details and uploaded documents'
+  );
+
+  const archiveRes = await executeRetentionAction(
+    { bookingId: oldBooking.id, action: 'ARCHIVE', notes: 'Archived per 2026.2 policy' },
+    { id: 'admin-1', email: 'compliance@civic.example' }
+  );
+  assert(
+    archiveRes.success === true && archiveRes.candidate.retentionStatus === 'ARCHIVED',
+    'Authorized staff can archive booking record per retention policy'
+  );
+
+  const removeRes = await executeRetentionAction(
+    { bookingId: oldBooking.id, action: 'REMOVE_RECORD', notes: 'Purged PII and documents' },
+    { id: 'admin-1', email: 'compliance@civic.example' }
+  );
+  assert(
+    removeRes.success === true &&
+      removeRes.candidate.retentionStatus === 'REMOVED' &&
+      removeRes.candidate.documentCount === 0 &&
+      removeRes.candidate.requesterEmail === 'redacted@retention.local',
+    'Authorized staff can remove personal details and uploaded documents per retention policy'
+  );
+
+  // 23. Verify Service Status Report & Delay Notices
+  const allOkStatus = buildServiceStatusReportFromSignals({
+    dbMode: 'LIVE_SUPABASE',
+    availabilityQueryOk: true,
+    stripeSecretConfigured: true,
+    stripeWebhookConfigured: true,
+    emailProviderConfigured: true,
+    recentEmailFailuresCount: 0,
+  });
+  assert(
+    allOkStatus.overallStatus === 'OPERATIONAL' &&
+      allOkStatus.hasDelayRisk === false &&
+      allOkStatus.delayNotice === null &&
+      allOkStatus.services.length === 4,
+    'Service status reports OPERATIONAL across all 4 services when healthy'
+  );
+
+  const degradedEmailStatus = buildServiceStatusReportFromSignals({
+    dbMode: 'LIVE_SUPABASE',
+    availabilityQueryOk: true,
+    stripeSecretConfigured: true,
+    stripeWebhookConfigured: true,
+    emailProviderConfigured: false,
+    recentEmailFailuresCount: 0,
+  });
+  assert(
+    degradedEmailStatus.overallStatus === 'DEGRADED' &&
+      degradedEmailStatus.hasDelayRisk === true &&
+      Boolean(degradedEmailStatus.delayNotice?.includes('delay')) &&
+      degradedEmailStatus.services.find((s) => s.id === 'email')?.status === 'DEGRADED',
+    'Service status surfaces clear delay notice when email or another service is degraded'
+  );
+
+  // 24. Verify QR Code Booking Pass & Staff QR Verification
+  const passData = buildBookingPassData(approvedSetupRes.booking, setupHall);
+  const passSvg = await generateBookingPassQrSvg(passData.qrPayloadJson);
+  const passHtml = generatePrintableBookingPassHtml(passData, passSvg, '/api/bookings/pass.png');
+
+  assert(
+    passData.qrPayload.referenceNumber === approvedSetupRes.booking.referenceNumber &&
+      passData.qrPayload.venue === setupHall.name &&
+      Boolean(passData.qrPayload.eventDate) &&
+      Boolean(passData.qrPayload.approvedTime) &&
+      !passData.qrPayloadJson.includes(approvedSetupRes.booking.requesterEmail) &&
+      !passData.qrPayloadJson.includes(approvedSetupRes.booking.requesterPhone) &&
+      !passData.qrPayloadJson.includes('deposit') &&
+      !passData.qrPayloadJson.includes('payment'),
+    'QR booking pass includes reference, venue, date, and time without private contact or payment details'
+  );
+
+  const scannedQr = parseBookingReferenceOrQr(passData.qrPayloadJson);
+  assert(
+    passSvg.includes('<svg') &&
+      passHtml.includes('window.print()') &&
+      scannedQr.referenceNumber === approvedSetupRes.booking.referenceNumber &&
+      scannedQr.detectedVia === 'QR_CODE',
+    'QR booking pass renders printable SVG/HTML and verifies via staff QR scanner'
+  );
+
+  // 25. Verify Waitlist with Configurable Response Window & Availability Recheck
+  const wlHall = SAMPLE_HALLS[0];
+  const wlDate = '2027-09-10';
+  const wlBooking = await createBookingRequest({
+    hallId: wlHall.id,
+    userId: 'wl-holder-1',
+    requesterName: 'Holder User',
+    requesterEmail: 'holder@civic.example',
+    requesterPhone: '9845011111',
+    eventName: 'Initial Approved Event',
+    eventType: 'Community Meeting',
+    expectedAttendees: 40,
+    bookingDate: wlDate,
+    startTime: '14:00',
+    endTime: '17:00',
+  });
+  await approveBookingWithConcurrencyCheck(wlBooking.id, 'admin@civic.example', 'Approved');
+
+  const wlJoin = await joinWaitlist({
+    hallId: wlHall.id,
+    userId: 'wl-visitor-1',
+    requesterName: 'Waitlist Visitor',
+    requesterEmail: 'visitor.wl@civic.example',
+    requesterPhone: '9845022222',
+    bookingDate: wlDate,
+    startTime: '14:00',
+    endTime: '17:00',
+  });
+  assert(
+    wlJoin.entry.status === 'WAITING' && wlJoin.position >= 1,
+    'Visitor can join waitlist for a booked hall and time slot'
+  );
+
+  // While slot is still booked, notifyNextWaitlistForOpenedSlot must NOT notify anyone
+  const blockedNotify = await notifyNextWaitlistForOpenedSlot({
+    hallId: wlHall.id,
+    startTimeIso: zonedLocalToUtcIso(wlDate, '14:00'),
+    endTimeIso: zonedLocalToUtcIso(wlDate, '17:00'),
+    responseWindowHours: 6,
+  });
+  assert(
+    blockedNotify === null,
+    'Waitlist does not notify while slot is still occupied'
+  );
+
+  // Release the slot via cancellation, then notify with a configurable 6-hour response window
+  await confirmBookingCancellation(
+    wlBooking.id,
+    'admin@civic.example',
+    'Cancelled to open slot'
+  );
+  const notifiedWl = await notifyNextWaitlistForOpenedSlot({
+    hallId: wlHall.id,
+    startTimeIso: zonedLocalToUtcIso(wlDate, '14:00'),
+    endTimeIso: zonedLocalToUtcIso(wlDate, '17:00'),
+    responseWindowHours: 6,
+  });
+  const windowDiffHours = notifiedWl?.expiresAt && notifiedWl?.notifiedAt
+    ? Math.round(
+        (new Date(notifiedWl.expiresAt).getTime() - new Date(notifiedWl.notifiedAt).getTime()) /
+          (1000 * 60 * 60)
+      )
+    : 0;
+  assert(
+    notifiedWl?.status === 'NOTIFIED' && windowDiffHours === 6,
+    'When slot opens, waitlist notifies next eligible user with configurable response window'
+  );
+
+  // Claiming the waitlist slot rechecks availability and converts to a booking request
+  const claimRes = await claimWaitlistSlot({
+    waitlistId: notifiedWl.id,
+    userId: 'wl-visitor-1',
+    requesterEmail: 'visitor.wl@civic.example',
+    eventName: 'Claimed Waitlist Event',
+  });
+  assert(
+    claimRes.success === true &&
+      claimRes.entry.status === 'CONVERTED' &&
+      Boolean(claimRes.referenceNumber),
+    'Waitlist claim rechecks availability and creates booking request when slot is open'
+  );
+
+  // 26. Verify Before-and-After Inspection Checklists & Access Restriction
+  const preReport = await createDamageReport({
+    bookingId: approvedSetupRes.booking.id,
+    inspectionStage: 'PRE_EVENT',
+    inspectionDate: '2027-07-20',
+    status: 'NO_DAMAGE',
+    cleanlinessRating: 'GOOD',
+    equipmentCondition: 'INTACT',
+    inspectionChecklist: [
+      { id: 'floors', label: 'Main hall floors clean', checked: true },
+      { id: 'av_gear', label: 'AV gear intact', checked: true },
+    ],
+    beforeConditionNotes: 'Hall handed over clean with all 3 equipment items.',
+    damageDescription: 'Pre-event baseline inspection passed.',
+    repairCost: 0,
+    inspectorEmail: 'staff@civic.example',
+  });
+  assert(
+    preReport.success === true &&
+      preReport.report?.inspectionStage === 'PRE_EVENT' &&
+      preReport.report?.cleanlinessRating === 'GOOD' &&
+      preReport.report?.equipmentCondition === 'INTACT' &&
+      preReport.report?.inspectionChecklist?.length === 2,
+    'Pre-event inspection checklist records cleanliness, equipment condition, and checklist items'
+  );
+
+  const ownerReports = await getDamageReportsForUser(
+    approvedSetupRes.booking.userId,
+    approvedSetupRes.booking.requesterEmail
+  );
+  const strangerReports = await getDamageReportsForUser(
+    'stranger-user-id',
+    'stranger@civic.example'
+  );
+  assert(
+    ownerReports.some((r) => r.id === preReport.report.id) &&
+      !strangerReports.some((r) => r.id === preReport.report.id),
+    'Inspection reports are accessible only to the associated booker and authorized staff'
+  );
+
+  // 27. Verify Support Form & Staff Reply Tracking
+  const supTicket = await createSupportTicket({
+    bookingReference: approvedSetupRes.booking.referenceNumber,
+    userId: approvedSetupRes.booking.userId,
+    requesterName: approvedSetupRes.booking.requesterName,
+    requesterEmail: approvedSetupRes.booking.requesterEmail,
+    category: 'ACCESSIBILITY_SETUP',
+    subject: 'Confirming stage ramp setup',
+    message: 'Can we confirm the portable stage ramp will be ready at 9 AM?',
+  });
+  assert(
+    supTicket.ticketReference.startsWith('SUP-') &&
+      supTicket.bookingReference === approvedSetupRes.booking.referenceNumber &&
+      supTicket.status === 'OPEN',
+    'User can submit a support question linked to their booking reference'
+  );
+
+  const repliedTicket = await respondToSupportTicket({
+    id: supTicket.id,
+    status: 'RESOLVED',
+    staffResponse: 'Yes, the stage ramp will be positioned by 8:45 AM.',
+    staffEmail: 'support@civic.example',
+  });
+  const userTickets = await getSupportTicketsForUser(
+    approvedSetupRes.booking.userId,
+    approvedSetupRes.booking.requesterEmail
+  );
+  const strangerTickets = await getSupportTicketsForUser('stranger-999', 'other@civic.example');
+  assert(
+    repliedTicket.status === 'RESOLVED' &&
+      Boolean(repliedTicket.staffResponse?.includes('8:45 AM')) &&
+      userTickets.some((t) => t.id === supTicket.id) &&
+      !strangerTickets.some((t) => t.id === supTicket.id),
+    'Staff reply is recorded and support tickets are scoped to the user and staff'
+  );
+
+  // 28. Verify Configurable Event Reminders & Notification Preferences
+  const remHall = SAMPLE_HALLS[0];
+  const remAccess = await getVenueAccessForHall(remHall);
+  const remBooking = await createBookingRequest({
+    hallId: remHall.id,
+    userId: 'rem-user-1',
+    requesterName: 'Priya Nair',
+    requesterEmail: 'priya.nair@civic.example',
+    requesterPhone: '9845066666',
+    eventName: 'Annual Civic Summit',
+    eventType: 'Educational Seminar',
+    expectedAttendees: 80,
+    bookingDate: '2027-10-10',
+    startTime: '10:00',
+    endTime: '14:00',
+    roomLayout: 'CLASSROOM',
+    setupMinutes: 45,
+    cleanupMinutes: 30,
+    reminderEnabled: true,
+    reminderLeadHours: 48,
+  });
+  await approveBookingWithConcurrencyCheck(remBooking.id, 'admin@civic.example', 'Approved');
+
+  const remEmail = buildEventReminderEmailContent(remBooking, remHall, remAccess);
+  assert(
+    remEmail.text.includes(remHall.address) &&
+      remEmail.text.includes(remAccess.entryInstructions) &&
+      remEmail.text.includes('CLASSROOM') &&
+      remEmail.text.includes('Support Contact:') &&
+      remEmail.text.includes(remBooking.referenceNumber),
+    'Event reminder includes hall address, booking time, access instructions, setup requirements, and support contact'
+  );
+
+  // Trigger reminder evaluation 24 hours before event (within user's 48h window)
+  const triggerAt = new Date(
+    new Date(remBooking.startTime).getTime() - 24 * 60 * 60 * 1000
+  );
+  const remDispatch = await processDueEventReminders(triggerAt);
+  assert(
+    remDispatch.processedBookingIds.includes(remBooking.id),
+    'Configurable reminder scheduler triggers within user/system lead window'
+  );
+
+  const updatedPrefs = await updateBookingNotificationPreferences(
+    remBooking,
+    { reminderEnabled: false, preferredLanguage: 'kn' },
+    'priya.nair@civic.example'
+  );
+  assert(
+    updatedPrefs.reminderEnabled === false && updatedPrefs.preferredLanguage === 'kn',
+    'User can update booking notification preferences'
+  );
+
+  // 29. Verify Booking Email Guards, Admin Notice Reply-To & Outbox Idempotency
+  const guardBooking = await createBookingRequest({
+    hallId: accessHall.id,
+    userId: 'guard-user-1',
+    requesterName: 'Rohan Desai',
+    requesterEmail: 'rohan.desai@civic.example',
+    requesterPhone: '9845088888',
+    eventName: 'Outbox Guard Event',
+    eventType: 'Community Meeting',
+    expectedAttendees: 25,
+    bookingDate: '2027-11-05',
+    startTime: '11:00',
+    endTime: '13:00',
+  });
+
+  const blockedApprovalEmail = await sendBookingNotificationEmail('APPROVED', guardBooking);
+  const blockedRejectEmail = await sendBookingNotificationEmail('DECLINED', guardBooking);
+  assert(
+    blockedApprovalEmail.sent === false &&
+      blockedApprovalEmail.reason === 'BOOKING_NOT_APPROVED' &&
+      blockedRejectEmail.sent === false &&
+      blockedRejectEmail.reason === 'BOOKING_NOT_REJECTED',
+    'Approval and rejection emails are strictly blocked unless booking status matches APPROVED / REJECTED'
+  );
+
+  await sendAdminNewBookingNoticeEmail(guardBooking, accessHall);
+  const adminOutbox = getOutboxRecordForTests(`booking:${guardBooking.id}:RECEIVED_ADMIN`);
+  assert(
+    Boolean(adminOutbox) &&
+      adminOutbox?.recipientEmail === 'vrushijain1008@gmail.com' &&
+      adminOutbox?.replyToEmail === 'rohan.desai@civic.example',
+    'Admin new-request notice targets admin inbox with customer email as Reply-To in outbox'
   );
 
   console.log(`\n========================================`);

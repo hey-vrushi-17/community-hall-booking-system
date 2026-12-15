@@ -25,6 +25,7 @@ import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
 import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-banner';
 import { VenueAccessCard } from '@/components/halls/venue-access-card';
 import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
+import { BookingPassCard } from '@/components/halls/booking-pass-card';
 import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +36,8 @@ import { WelcomeOverlay } from '@/components/auth/welcome-animation';
 import { createClient } from '@/lib/supabase/client';
 import { DatabaseBookingRow, mapBookingFromDb } from '@/lib/supabase/types';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+import { useLanguage } from '@/lib/i18n/language-context';
+import { STATUS_NOTICES } from '@/lib/i18n/notices';
 
 interface UserProfileState {
   fullName: string;
@@ -102,6 +105,7 @@ export function MyRequestsClient() {
   }, [showWelcome]);
 
   const tzLabel = getTimezoneLabel();
+  const { lang } = useLanguage();
 
   const refreshUserAndBookings = React.useCallback(async () => {
     if (!supabase) return;
@@ -622,7 +626,7 @@ export function MyRequestsClient() {
                       )}
                       {w.status === 'EXPIRED' && (
                         <p className="text-[11px] text-[#615B52]">
-                          The 4-hour claim window expired.
+                          The waitlist response window expired.
                         </p>
                       )}
                     </div>
@@ -969,11 +973,11 @@ export function MyRequestsClient() {
                     </div>
                   </div>
 
-                  {b.decisionNotes && (
-                    <div className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52]">
-                      <strong className="text-[#1C1917]">Decision / Status Note:</strong> {b.decisionNotes}
-                    </div>
-                  )}
+                  <div className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs text-[#615B52]">
+                    <strong className="text-[#1C1917]">{STATUS_NOTICES[lang][b.status].label}:</strong>{' '}
+                    {STATUS_NOTICES[lang][b.status].headline}
+                    {b.decisionNotes ? ` — ${b.decisionNotes}` : ''}
+                  </div>
 
                   {(b.status === 'APPROVED' || b.status === 'PENDING') && (
                     <ClosureRebookingBanner
@@ -984,6 +988,69 @@ export function MyRequestsClient() {
 
                   {b.status === 'APPROVED' && (
                     <>
+                      <div className="p-3 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 text-[#1C1917]">
+                          <BellRing className="w-4 h-4 text-[#1A3B2B] shrink-0" />
+                          <span>
+                            <strong>Event Reminder:</strong>{' '}
+                            {b.reminderEnabled === false
+                              ? 'Disabled'
+                              : b.reminderLeadHours
+                              ? `${b.reminderLeadHours} hours before event`
+                              : 'Standard (24 hours before)'}
+                          </span>
+                        </div>
+                        <select
+                          aria-label={`Reminder preference for ${b.referenceNumber}`}
+                          value={
+                            b.reminderEnabled === false
+                              ? 'none'
+                              : b.reminderLeadHours
+                              ? String(b.reminderLeadHours)
+                              : 'default'
+                          }
+                          onChange={async (e) => {
+                            const val = e.target.value;
+                            const payload =
+                              val === 'none'
+                                ? { reminderEnabled: false, reminderLeadHours: null }
+                                : val === 'default'
+                                ? { reminderEnabled: true, reminderLeadHours: null }
+                                : { reminderEnabled: true, reminderLeadHours: Number(val) };
+                            const res = await fetch(
+                              `/api/bookings/${encodeURIComponent(b.id)}/preferences`,
+                              {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload),
+                              }
+                            );
+                            if (res.ok) {
+                              setBookings((prev) =>
+                                prev.map((item) =>
+                                  item.id === b.id
+                                    ? {
+                                        ...item,
+                                        reminderEnabled: payload.reminderEnabled,
+                                        reminderLeadHours: payload.reminderLeadHours,
+                                      }
+                                    : item
+                                )
+                              );
+                              setActionBanner(
+                                `Updated reminder preference for ${b.referenceNumber}.`
+                              );
+                            }
+                          }}
+                          className="h-8 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
+                        >
+                          <option value="default">Standard (24h before)</option>
+                          <option value="48">48h before event</option>
+                          <option value="12">12h before event</option>
+                          <option value="none">No reminder</option>
+                        </select>
+                      </div>
+                      <BookingPassCard booking={b} />
                       <CalendarExportButtons booking={b} />
                       <VenueAccessCard bookingId={b.id} bookingStatus={b.status} />
                       <DepositTrackingCard bookingId={b.id} bookingReference={b.referenceNumber} />

@@ -34,6 +34,15 @@ export const HallAdminInputSchema = z.object({
       days: z.string().min(1),
     })
     .optional(),
+  accessibility: z
+    .object({
+      entrances: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      restrooms: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      parking: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      seating: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      assistance: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+    })
+    .optional(),
 });
 
 export type HallAdminInput = z.infer<typeof HallAdminInputSchema>;

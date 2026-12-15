@@ -22,10 +22,14 @@ import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { calculateSetupAndEquipmentCharges } from '@/lib/config/equipment-catalog';
-import { sendBookingReceiptEmail } from '@/lib/services/email-service';
+import {
+  sendAdminNewBookingNoticeEmail,
+  sendBookingReceiptEmail,
+} from '@/lib/services/email-service';
 import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
 import { getMultiBookingGroupByReference } from '@/lib/services/multi-booking-store';
 import { getRecurringSeriesByReference } from '@/lib/services/recurring-booking-store';
+import { normalizeLanguage, SUBMISSION_API_MESSAGES } from '@/lib/i18n/notices';
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
@@ -148,25 +152,47 @@ export async function POST(request: NextRequest) {
     }
 
     let userId: string | null = null;
+    let verifiedAccountEmail: string | null = null;
     if (isSupabaseConfigured()) {
-      try {
-        const supabase = await createClient();
-        if (supabase) {
-          const { data: authData } = await supabase.auth.getUser();
-          if (authData?.user?.id) {
-            userId = authData.user.id;
-          }
-        }
-      } catch {
-        // Unauthenticated public requester is supported
+      const supabase = await createClient();
+      if (!supabase) {
+        return NextResponse.json(
+          { error: 'Authentication service is unavailable. Please try again.' },
+          { status: 503 }
+        );
+      }
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData?.user?.id) {
+        return NextResponse.json(
+          { error: 'Please sign in or register before submitting a booking request.' },
+          { status: 401 }
+        );
+      }
+      userId = authData.user.id;
+      verifiedAccountEmail = authData.user.email?.trim().toLowerCase() || null;
+
+      if (
+        verifiedAccountEmail &&
+        data.requesterEmail &&
+        data.requesterEmail.trim().toLowerCase() !== verifiedAccountEmail
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              'You can only submit booking requests using your own signed-in account email.',
+          },
+          { status: 403 }
+        );
       }
     }
+
+    const effectiveRequesterEmail = verifiedAccountEmail || data.requesterEmail.trim().toLowerCase();
 
     if (!data.allowDuplicateBooking) {
       const duplicates = await findDuplicateUserBookings({
         hallId: data.hallId,
         bookingDate: data.bookingDate,
-        requesterEmail: data.requesterEmail,
+        requesterEmail: effectiveRequesterEmail,
         userId,
       });
       if (duplicates.length > 0) {
@@ -199,14 +225,19 @@ export async function POST(request: NextRequest) {
             .join('; ')
         : '';
 
+    const cookieLang = request.cookies.get('civicspaces_lang')?.value;
+    const preferredLanguage = normalizeLanguage(data.preferredLanguage || cookieLang);
+
     const normalizedBookingData = setupSummaryNote
       ? {
           ...data,
+          requesterEmail: effectiveRequesterEmail,
+          preferredLanguage,
           specialRequests: [setupSummaryNote, data.specialRequests?.trim() || '']
             .filter(Boolean)
             .join(' | '),
         }
-      : data;
+      : { ...data, requesterEmail: effectiveRequesterEmail, preferredLanguage };
 
     const newBooking = await createBookingRequest(normalizedBookingData, userId);
 
@@ -216,7 +247,7 @@ export async function POST(request: NextRequest) {
         bookingDate: data.bookingDate,
         startTime: data.startTime,
         endTime: data.endTime,
-        requesterEmail: data.requesterEmail,
+        requesterEmail: effectiveRequesterEmail,
         userId,
       });
     } catch {
@@ -227,7 +258,7 @@ export async function POST(request: NextRequest) {
     try {
       await complianceStore.recordConsent({
         userId,
-        subjectEmail: data.requesterEmail,
+        subjectEmail: effectiveRequesterEmail,
         consentType: 'TERMS_AND_PRIVACY',
         granted: true,
         policyVersion: COMPLIANCE_VERSIONS.termsAndConditions,
@@ -252,7 +283,19 @@ export async function POST(request: NextRequest) {
       // Non-blocking: booking submission succeeds even if optional compliance migration is not yet applied
     }
 
-    const emailResult = await sendBookingReceiptEmail(newBooking, hall);
+    let emailResult: Awaited<ReturnType<typeof sendBookingReceiptEmail>> = {
+      sent: false,
+      reason: 'EMAIL_DISPATCH_ERROR',
+    };
+    try {
+      const [receiptRes] = await Promise.all([
+        sendBookingReceiptEmail(newBooking, hall),
+        sendAdminNewBookingNoticeEmail(newBooking, hall),
+      ]);
+      emailResult = receiptRes;
+    } catch (emailErr) {
+      console.error('Booking notification dispatch failed unexpectedly:', emailErr);
+    }
     if (!emailResult.sent) {
       try {
         await bookingStore.recordAuditEvent({
@@ -279,8 +322,7 @@ export async function POST(request: NextRequest) {
         booking: newBooking,
         feeSummary: serverFeeSummary,
         emailNotification: emailResult,
-        message:
-          'Booking request successfully submitted. It is now queued for municipal facility review.',
+        message: SUBMISSION_API_MESSAGES[preferredLanguage],
         referenceNumber: newBooking.referenceNumber,
         status: newBooking.status,
       },

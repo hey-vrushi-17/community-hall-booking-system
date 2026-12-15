@@ -66,6 +66,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setLangState(next);
     try {
       window.localStorage.setItem('civicspaces_lang', next);
+      document.cookie = `civicspaces_lang=${next}; path=/; max-age=31536000; SameSite=Lax`;
       document.documentElement.lang = next;
     } catch {
       // Ignore storage errors
