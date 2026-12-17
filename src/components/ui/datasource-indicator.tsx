@@ -24,6 +24,25 @@ export async function DataSourceIndicator() {
     );
   }
 
+  if (health.mode === 'SUPABASE_UNREACHABLE') {
+    return (
+      <div
+        role="alert"
+        className="bg-[#FEF3F2] border border-[#FECDCA] rounded-md px-3.5 py-2.5 text-xs text-[#912018] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+      >
+        <div className="flex items-start sm:items-center gap-2">
+          <ShieldAlert className="w-4 h-4 text-[#B42318] shrink-0 mt-0.5 sm:mt-0" />
+          <span>
+            <strong>Supabase Connection Unavailable:</strong> {health.message}
+          </span>
+        </div>
+        <span className="font-mono text-[10px] font-semibold bg-white px-2 py-0.5 rounded border border-[#FECDCA] text-[#B42318] self-start sm:self-auto shrink-0">
+          CONNECTION ERROR
+        </span>
+      </div>
+    );
+  }
+
   if (health.mode === 'SUPABASE_SCHEMA_PENDING') {
     return (
       <div

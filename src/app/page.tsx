@@ -341,6 +341,16 @@ export default async function HomePage() {
               </div>
             ))}
           </div>
+
+          <div className="pt-2">
+            <Link
+              href="/how-it-works"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1A3B2B] hover:underline"
+            >
+              <span>Read the full booking &amp; status guide</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

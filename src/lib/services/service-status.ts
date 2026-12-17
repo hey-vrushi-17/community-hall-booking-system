@@ -31,7 +31,11 @@ export interface ServiceEnvOverrides {
 }
 
 export function buildServiceStatusReportFromSignals(signals: {
-  dbMode: 'LIVE_SUPABASE' | 'SUPABASE_SCHEMA_PENDING' | 'DEVELOPMENT_SAMPLE_STORE';
+  dbMode:
+    | 'LIVE_SUPABASE'
+    | 'SUPABASE_SCHEMA_PENDING'
+    | 'SUPABASE_UNREACHABLE'
+    | 'DEVELOPMENT_SAMPLE_STORE';
   availabilityQueryOk: boolean;
   stripeSecretConfigured: boolean;
   stripeWebhookConfigured: boolean;

@@ -26,7 +26,7 @@ export function CivicHeader() {
   const navLinks = [
     { href: '/', label: t('overview') },
     { href: '/halls', label: t('browseHalls') },
-    { href: '/#how-it-works', label: t('reviewProcess') },
+    { href: '/how-it-works', label: t('reviewProcess') },
     { href: '/track', label: t('trackRequest') },
     { href: '/my-requests', label: t('myRequests') },
   ];

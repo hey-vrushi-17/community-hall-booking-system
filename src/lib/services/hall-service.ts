@@ -21,7 +21,11 @@ export class DatabaseSetupError extends Error {
 export interface SupabaseHealthStatus {
   configured: boolean;
   schemaReady: boolean;
-  mode: 'LIVE_SUPABASE' | 'SUPABASE_SCHEMA_PENDING' | 'DEVELOPMENT_SAMPLE_STORE';
+  mode:
+    | 'LIVE_SUPABASE'
+    | 'SUPABASE_SCHEMA_PENDING'
+    | 'SUPABASE_UNREACHABLE'
+    | 'DEVELOPMENT_SAMPLE_STORE';
   message: string;
 }
 
@@ -71,8 +75,32 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthStatus> {
       };
     }
 
-    const { error } = await supabase.from('halls').select('id').limit(1);
+    const isNetworkFetchError = (err: { code?: string; message?: string } | null | undefined) => {
+      if (!err) return false;
+      return (
+        !err.code &&
+        /fetch failed|network|econnrefused|etimedout|enotfound|econnreset|socket/i.test(
+          err.message || ''
+        )
+      );
+    };
+
+    let { error } = await supabase.from('halls').select('id').limit(1);
+    if (error && isNetworkFetchError(error)) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const retryRes = await supabase.from('halls').select('id').limit(1);
+      error = retryRes.error;
+    }
+
     if (error) {
+      if (isNetworkFetchError(error)) {
+        return {
+          configured: true,
+          schemaReady: false,
+          mode: 'SUPABASE_UNREACHABLE',
+          message: `Unable to reach the configured Supabase project (${error.message}). Check your internet connection or Supabase project status and try refreshing.`,
+        };
+      }
       return {
         configured: true,
         schemaReady: false,
@@ -92,7 +120,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthStatus> {
     return {
       configured: true,
       schemaReady: false,
-      mode: 'SUPABASE_SCHEMA_PENDING',
+      mode: 'SUPABASE_UNREACHABLE',
       message:
         err instanceof Error
           ? `Unable to reach configured Supabase database: ${err.message}`
