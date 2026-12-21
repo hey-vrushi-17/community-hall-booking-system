@@ -4,6 +4,7 @@ import './globals.css';
 import { CivicHeader } from '@/components/layout/civic-header';
 import { CivicFooter } from '@/components/layout/civic-footer';
 import { CookieConsentBanner } from '@/components/compliance/cookie-consent-banner';
+import { HallAssistantWidget } from '@/components/chat/hall-assistant-widget';
 import { LanguageProvider } from '@/lib/i18n/language-context';
 import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import { cn } from "@/lib/utils";
@@ -59,6 +60,7 @@ export default function RootLayout({
           </main>
           <CivicFooter />
           <CookieConsentBanner />
+          <HallAssistantWidget />
         </LanguageProvider>
       </body>
     </html>
