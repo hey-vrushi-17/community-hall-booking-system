@@ -26,6 +26,10 @@ import {
   sendAdminNewBookingNoticeEmail,
   sendBookingReceiptEmail,
 } from '@/lib/services/email-service';
+import {
+  notifyAdminsNewBookingRequest,
+  notifyCustomerBookingReceived,
+} from '@/lib/services/in-app-notification-service';
 import { markWaitlistConvertedIfMatching } from '@/lib/services/waitlist-store';
 import { getMultiBookingGroupByReference } from '@/lib/services/multi-booking-store';
 import { getRecurringSeriesByReference } from '@/lib/services/recurring-booking-store';
@@ -291,6 +295,8 @@ export async function POST(request: NextRequest) {
       const [receiptRes] = await Promise.all([
         sendBookingReceiptEmail(newBooking, hall),
         sendAdminNewBookingNoticeEmail(newBooking, hall),
+        notifyCustomerBookingReceived(newBooking),
+        notifyAdminsNewBookingRequest(newBooking),
       ]);
       emailResult = receiptRes;
     } catch (emailErr) {

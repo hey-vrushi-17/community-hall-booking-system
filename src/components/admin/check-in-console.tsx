@@ -133,7 +133,12 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
       });
       const data = await res.json();
       if (!res.ok) {
-        setLookupError(data?.error || 'Booking not found.');
+        setSelected(null);
+        setLookupError(
+          res.status === 404
+            ? `Invalid or unknown booking reference/QR code ("${trimmed}"). No matching booking exists in Supabase.`
+            : data?.error || 'Booking not found.'
+        );
         return;
       }
       setSelected({
@@ -412,11 +417,34 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
               </div>
               <div className="flex flex-col items-end gap-1">
                 {statusBadge(selected.checkIn.status)}
-                <Badge variant={selected.booking.status === 'APPROVED' ? 'success' : 'danger'} className="text-[10px]">
+                <Badge
+                  variant={
+                    selected.booking.status === 'APPROVED'
+                      ? 'success'
+                      : selected.booking.status === 'PENDING'
+                      ? 'warning'
+                      : 'danger'
+                  }
+                  className="text-[10px]"
+                >
                   Booking: {selected.booking.status}
                 </Badge>
               </div>
             </div>
+
+            {selected.booking.status === 'APPROVED' ? (
+              <Alert variant="success" title="Verified: Approved Reservation">
+                Reference <strong>{selected.booking.referenceNumber}</strong> is confirmed in Supabase and valid for venue entry.
+              </Alert>
+            ) : selected.booking.status === 'PENDING' ? (
+              <Alert variant="warning" title="Pending Review — Not Confirmed">
+                Reference <strong>{selected.booking.referenceNumber}</strong> is still <strong>PENDING</strong> administrator review and cannot be checked in yet.
+              </Alert>
+            ) : (
+              <Alert variant="error" title={`Invalid for Entry — ${selected.booking.status}`}>
+                Reference <strong>{selected.booking.referenceNumber}</strong> has status <strong>{selected.booking.status}</strong> and is not valid for entry.
+              </Alert>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#FBF9F5] p-3.5 rounded-md border border-[#E5DFD5]">
               <div className="flex items-start gap-2">

@@ -472,6 +472,70 @@ export async function getMonthAvailabilitySummary(
   return result;
 }
 
+export interface WeekDayScheduleSummary extends DayAvailabilitySummary {
+  slots: TimeSlot[];
+}
+
+/**
+ * Computes 7-day availability summaries and hourly slots starting from `weekStartStr` (YYYY-MM-DD).
+ */
+export async function getWeekAvailabilitySummary(
+  hallId: string,
+  weekStartStr: string
+): Promise<Record<string, WeekDayScheduleSummary>> {
+  const hall = await getHallById(hallId);
+  if (!hall) {
+    return {};
+  }
+
+  const startDate = new Date(`${weekStartStr}T00:00:00Z`);
+  if (Number.isNaN(startDate.getTime())) {
+    return {};
+  }
+
+  const dateStrings: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(startDate);
+    d.setUTCDate(startDate.getUTCDate() + i);
+    dateStrings.push(d.toISOString().slice(0, 10));
+  }
+
+  const rangeStart = zonedLocalToUtcDate(dateStrings[0], '00:00');
+  const rangeEnd = zonedLocalToUtcDate(dateStrings[6], '23:59');
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, rangeStart, rangeEnd);
+
+  const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
+  const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
+
+  const result: Record<string, WeekDayScheduleSummary> = {};
+  for (const dateStr of dateStrings) {
+    const slots = buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+    const availableHours = slots.filter((s) => s.isAvailable).length;
+    const bookedHours = slots.filter((s) => s.conflictReason === 'APPROVED_BOOKING').length;
+    const maintenanceHours = slots.filter((s) => s.conflictReason === 'MAINTENANCE_WINDOW').length;
+    const totalHours = slots.length;
+
+    const status: DayAvailabilitySummary['status'] =
+      availableHours === 0
+        ? 'UNAVAILABLE'
+        : bookedHours === 0 && maintenanceHours === 0
+        ? 'OPEN'
+        : 'PARTIAL';
+
+    result[dateStr] = {
+      date: dateStr,
+      status,
+      availableHours,
+      bookedHours,
+      maintenanceHours,
+      totalHours,
+      slots,
+    };
+  }
+
+  return result;
+}
+
 /**
  * Evaluates date availability across all active halls for directory filtering.
  * Returns a map of hallId -> { availableSlots, totalSlots, hasAvailability }.

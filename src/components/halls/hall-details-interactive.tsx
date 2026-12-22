@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { Hall } from '@/types';
 import { Button } from '@/components/ui/button';
-import { AvailabilityChecker } from './availability-checker';
+import { AvailabilityChecker, AvailabilityHallOption } from './availability-checker';
 import { BookingRequestModal } from './booking-request-modal';
 import { getAppTodayDateString } from '@/lib/utils/timezone';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
@@ -13,10 +13,15 @@ import { loadBookingDraft, saveBookingDraft } from '@/lib/utils/booking-draft';
 
 export interface HallDetailsInteractiveProps {
   hall: Hall;
+  halls?: AvailabilityHallOption[];
   initialDateParam?: string;
 }
 
-export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsInteractiveProps) {
+export function HallDetailsInteractive({
+  hall,
+  halls,
+  initialDateParam,
+}: HallDetailsInteractiveProps) {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
 
@@ -47,7 +52,39 @@ export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsIn
     (!isSupabaseReady || (!isAuthLoading && Boolean(user)));
   const isModalOpen = modalOpen || shouldAutoOpen;
 
-  const startBookingFlow = (date: string, startTime: string, endTime: string) => {
+  const startBookingFlow = (
+    date: string,
+    startTime: string,
+    endTime: string,
+    selectedHallId?: string
+  ) => {
+    const targetHallId = selectedHallId || hall.id;
+    const isOtherHall = targetHallId !== hall.id;
+    const otherHall = isOtherHall ? halls?.find((h) => h.id === targetHallId) : undefined;
+
+    if (isOtherHall) {
+      const params = new URLSearchParams({
+        hallId: targetHallId,
+        date,
+        startTime,
+        endTime,
+      });
+      const targetUrl = `/request?${params.toString()}`;
+      saveBookingDraft({
+        hallId: targetHallId,
+        hallSlug: otherHall?.slug,
+        bookingDate: date,
+        startTime,
+        endTime,
+      });
+      if (isSupabaseReady && !isAuthLoading && !user) {
+        router.push(`/login?next=${encodeURIComponent(targetUrl)}`);
+        return;
+      }
+      router.push(targetUrl);
+      return;
+    }
+
     if (isSupabaseReady && !isAuthLoading && !user) {
       saveBookingDraft({
         hallId: hall.id,
@@ -66,8 +103,13 @@ export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsIn
     setModalOpen(true);
   };
 
-  const handleSelectSlot = (date: string, startTime: string, endTime: string) => {
-    startBookingFlow(date, startTime, endTime);
+  const handleSelectSlot = (
+    date: string,
+    startTime: string,
+    endTime: string,
+    selectedHallId?: string
+  ) => {
+    startBookingFlow(date, startTime, endTime, selectedHallId);
   };
 
   return (
@@ -103,6 +145,7 @@ export function HallDetailsInteractive({ hall, initialDateParam }: HallDetailsIn
       <AvailabilityChecker
         hallId={hall.id}
         hallName={hall.name}
+        halls={halls}
         initialDate={defaultDate}
         onSelectSlot={hall.isActive ? handleSelectSlot : undefined}
       />

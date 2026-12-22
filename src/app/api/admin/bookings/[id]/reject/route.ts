@@ -7,6 +7,7 @@ import {
   sendWaitlistSlotOpenEmail,
 } from '@/lib/services/email-service';
 import { notifyNextWaitlistForOpenedSlot } from '@/lib/services/waitlist-store';
+import { notifyCustomerBookingRejected } from '@/lib/services/in-app-notification-service';
 
 export async function POST(
   request: NextRequest,
@@ -52,6 +53,10 @@ export async function POST(
         { error: result.error || 'Failed to update booking status.' },
         { status: 400 }
       );
+    }
+
+    if (result.booking && result.booking.status === 'REJECTED') {
+      await notifyCustomerBookingRejected(result.booking, decisionNotes).catch(() => undefined);
     }
 
     const emailResult =

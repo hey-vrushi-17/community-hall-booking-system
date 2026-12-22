@@ -1,22 +1,28 @@
 import { MAX_ADVANCE_BOOKING_DAYS } from '@/lib/config/site-config';
 import { getAppTodayDateString } from '@/lib/utils/timezone';
 import {
+  AssistantBookingCard,
+  AssistantHallCard,
   ChatActionLink,
   ChatMessage,
+  DEFAULT_SUGGESTED_QUESTIONS,
+  SuggestedQuestion,
   WELCOME_MESSAGE_TEXT,
 } from '@/components/chat/hall-assistant-types';
+
+export interface AssistantConversationContext {
+  selectedHall?: AssistantHallCard | null;
+  pendingIntent?: 'availability' | null;
+  date?: string;
+}
 
 export interface AssistantReply {
   text: string;
   links?: ChatActionLink[];
-}
-
-interface AvailabilitySummaryResponse {
-  date?: string;
-  hallsAvailability?: Array<{
-    hallId: string;
-    hasConflicts: boolean;
-  }>;
+  halls?: AssistantHallCard[];
+  bookings?: AssistantBookingCard[];
+  datePickerHall?: AssistantHallCard;
+  nextContext?: AssistantConversationContext;
 }
 
 export function createChatMessage(
@@ -24,7 +30,9 @@ export function createChatMessage(
   text: string,
   options?: {
     links?: ChatActionLink[];
-    isError?: boolean;
+    halls?: AssistantHallCard[];
+    bookings?: AssistantBookingCard[];
+    datePickerHall?: AssistantHallCard;
   }
 ): ChatMessage {
   return {
@@ -32,8 +40,42 @@ export function createChatMessage(
     sender,
     text,
     links: options?.links,
+    halls: options?.halls,
+    bookings: options?.bookings,
+    datePickerHall: options?.datePickerHall,
     timestamp: new Date().toISOString(),
   };
+}
+
+export function getContextAwareSuggestions(
+  context: AssistantConversationContext
+): SuggestedQuestion[] {
+  if (context.pendingIntent === 'availability' && context.selectedHall && context.date) {
+    return [
+      { id: 'slot-morning', label: '10:00 to 14:00' },
+      { id: 'slot-evening', label: '16:00 to 20:00' },
+      { id: 'halls', label: 'View available halls' },
+      { id: 'status', label: 'How do I check my booking status?' },
+    ];
+  }
+
+  if (context.selectedHall) {
+    const shortName =
+      context.selectedHall.name.length > 28
+        ? `${context.selectedHall.name.slice(0, 26).trim()}…`
+        : context.selectedHall.name;
+    return [
+      {
+        id: 'avail-tomorrow',
+        label: `Check availability for ${context.selectedHall.name} tomorrow`,
+      },
+      { id: 'book', label: 'How do I book a hall?' },
+      { id: 'halls', label: `More halls (${shortName})` },
+      { id: 'status', label: 'How do I check my booking status?' },
+    ];
+  }
+
+  return DEFAULT_SUGGESTED_QUESTIONS;
 }
 
 export function createWelcomeMessage(): ChatMessage {
@@ -45,29 +87,133 @@ export function createWelcomeMessage(): ChatMessage {
   });
 }
 
-async function fetchLiveTodayAvailabilitySummary(): Promise<{
-  total: number;
-  openAllDay: number;
-  date: string;
-} | null> {
-  try {
-    const today = getAppTodayDateString();
-    const res = await fetch(`/api/availability?date=${encodeURIComponent(today)}`, {
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as AvailabilitySummaryResponse;
-    const list = data.hallsAvailability;
-    if (!Array.isArray(list) || list.length === 0) return null;
-    const openAllDay = list.filter((item) => !item.hasConflicts).length;
-    return { total: list.length, openAllDay, date: data.date || today };
-  } catch {
-    return null;
-  }
+function addDaysToIsoDate(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
-export async function generateHallAssistantReply(rawInput: string): Promise<AssistantReply> {
-  const q = rawInput.trim().toLowerCase();
+function extractDateFromText(text: string): string | undefined {
+  const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  if (isoMatch) return isoMatch[1];
+
+  const lower = text.toLowerCase();
+  const today = getAppTodayDateString();
+  if (/\btoday\b/.test(lower)) return today;
+  if (/\btomorrow\b/.test(lower)) return addDaysToIsoDate(today, 1);
+  return undefined;
+}
+
+function to24Hour(hourStr: string, minStr?: string, meridiem?: string): string | null {
+  let hour = Number(hourStr);
+  const min = Number(minStr || '0');
+  if (Number.isNaN(hour) || Number.isNaN(min) || min < 0 || min > 59) return null;
+
+  if (meridiem) {
+    const m = meridiem.toLowerCase();
+    if (m === 'pm' && hour < 12) hour += 12;
+    if (m === 'am' && hour === 12) hour = 0;
+  }
+  if (hour < 0 || hour > 23) return null;
+  return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function extractTimeRangeFromText(
+  text: string
+): { startTime?: string; endTime?: string } {
+  const rangeRegex =
+    /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i;
+  const match = text.match(rangeRegex);
+  if (!match) return {};
+
+  const startMeridiem = match[3] || (match[6] && Number(match[1]) <= 12 ? match[6] : undefined);
+  const startTime = to24Hour(match[1], match[2], startMeridiem);
+  const endTime = to24Hour(match[4], match[5], match[6]);
+  if (!startTime || !endTime) return {};
+  return { startTime, endTime };
+}
+
+function parseHallSearchCriteria(text: string): {
+  search?: string;
+  minCapacity?: number;
+  amenities?: string[];
+} {
+  const lower = text.toLowerCase();
+  const capMatch =
+    text.match(/(?:capacity|guests?|people|seats?|for)\s*(?:of|at least|over|>=|>)?\s*(\d{2,4})/i) ||
+    text.match(/(\d{2,4})\s*(?:\+?\s*(?:guests?|people|seats?|capacity))/i);
+  const minCapacity = capMatch ? Number(capMatch[1]) : undefined;
+
+  const knownAmenities: Array<{ pattern: RegExp; term: string }> = [
+    { pattern: /\bparking\b/i, term: 'Parking' },
+    { pattern: /\bwheelchair|accessible|ramp\b/i, term: 'Wheelchair' },
+    { pattern: /\bac\b|air[- ]conditioned/i, term: 'Air-Conditioned' },
+    { pattern: /\bstage\b/i, term: 'Stage' },
+    { pattern: /\bsound|audio|mic/i, term: 'Sound' },
+    { pattern: /\bdining|catering|kitchen\b/i, term: 'Dining' },
+    { pattern: /\bprojector\b/i, term: 'Projector' },
+  ];
+  const amenities = knownAmenities
+    .filter((a) => a.pattern.test(text))
+    .map((a) => a.term);
+
+  let search: string | undefined;
+  const locationMatch = text.match(/\bin\s+([a-zA-Z\s.-]{2,40})/i);
+  if (locationMatch) {
+    search = locationMatch[1]
+      .replace(/\b(with|for|capacity|guests|people|parking|ac|stage|hall|halls)\b.*$/i, '')
+      .trim();
+  } else if (
+    !/\b(view available halls|available halls|browse halls|all halls|find halls?)\b/i.test(lower)
+  ) {
+    const cleaned = text
+      .replace(/(?:find|search|show|list|looking for|need|want|halls?|venues?|with|capacity|guests?|people|seats?|parking|wheelchair|accessible|stage|sound|audio|dining|catering|projector|ac|and|at least|over)/gi, ' ')
+      .replace(/\b\d{2,4}\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length >= 3) {
+      search = cleaned;
+    }
+  }
+
+  return {
+    search: search || undefined,
+    minCapacity: minCapacity && minCapacity > 0 ? minCapacity : undefined,
+    amenities: amenities.length > 0 ? amenities : undefined,
+  };
+}
+
+function extractHallQueryForAvailability(text: string): string | undefined {
+  const cleaned = text
+    .replace(/\b(20\d{2}-\d{2}-\d{2}|today|tomorrow)\b/gi, ' ')
+    .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-|–)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, ' ')
+    .replace(/\b(check|hall|availability|available|is|are|for|on|at|from|between|slot|slots|open|book|free)\b/gi, ' ')
+    .replace(/[?!.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length >= 3 ? cleaned : undefined;
+}
+
+async function callAssistantApi<T>(body: Record<string, unknown>): Promise<{
+  ok: boolean;
+  status: number;
+  data: T;
+}> {
+  const res = await fetch('/api/assistant', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as T;
+  return { ok: res.ok, status: res.status, data };
+}
+
+export async function generateHallAssistantReply(
+  rawInput: string,
+  context: AssistantConversationContext = {}
+): Promise<AssistantReply> {
+  const trimmed = rawInput.trim();
+  const q = trimmed.toLowerCase();
 
   if (!q) {
     return {
@@ -75,91 +221,266 @@ export async function generateHallAssistantReply(rawInput: string): Promise<Assi
     };
   }
 
-  // 1. Booking status & tracking
+  const parsedDate = extractDateFromText(trimmed);
+  const parsedTime = extractTimeRangeFromText(trimmed);
+
+  // 1. User's own booking status (enforces Supabase Auth + RLS on the server)
   if (
     q.includes('status') ||
-    q.includes('track') ||
-    q.includes('req-') ||
-    q.includes('rejected') ||
-    q.includes('cancelled') ||
     q.includes('my booking') ||
-    q.includes('my request')
+    q.includes('my request') ||
+    q.includes('check my') ||
+    q.includes('req-')
   ) {
+    const res = await callAssistantApi<{
+      requiresAuth?: boolean;
+      error?: string;
+      bookings?: AssistantBookingCard[];
+    }>({ action: 'my_bookings' });
+
+    if (res.status === 401 || res.data.requiresAuth) {
+      return {
+        text:
+          'You need to sign in to view your personal booking requests. Sign in to open your My Bookings dashboard, or look up a specific submission by reference code on Track Request.',
+        links: [
+          { label: 'Sign In', href: '/login?next=%2Fmy-requests' },
+          { label: 'Track by Reference', href: '/track' },
+        ],
+        nextContext: { pendingIntent: null },
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        text: res.data.error || 'Unable to load your bookings right now. Please try again.',
+        links: [{ label: 'Open My Requests', href: '/my-requests' }],
+      };
+    }
+
+    const bookings = res.data.bookings || [];
+    if (bookings.length === 0) {
+      return {
+        text:
+          'You are signed in, and you don’t have any booking requests linked to your account yet. Browse active halls to submit your first request.',
+        links: [
+          { label: 'Browse Halls', href: '/halls' },
+          { label: 'My Requests', href: '/my-requests' },
+        ],
+      };
+    }
+
     return {
-      text:
-        'Booking statuses in CivicSpaces are PENDING, APPROVED, REJECTED, and CANCELLED. Sign in and visit My Requests (/my-requests) to view your own submissions, or enter your REQ-YYYY-XXXX reference code on Track Request (/track). Once APPROVED, you can also access your QR booking pass, calendar export, and venue entry instructions.',
-      links: [
-        { label: 'View My Requests', href: '/my-requests' },
-        { label: 'Track by Reference', href: '/track' },
-      ],
+      text: `Here are your ${bookings.length} most recent booking request${bookings.length === 1 ? '' : 's'} from your account:`,
+      bookings,
+      links: [{ label: 'Open Full My Requests', href: '/my-requests' }],
+      nextContext: { pendingIntent: null },
     };
   }
 
-  // 2. Booking approval & admin review
-  if (
-    q.includes('approv') ||
-    q.includes('review') ||
-    q.includes('confirm') ||
-    q.includes('admin') ||
-    q.includes('how long')
-  ) {
-    return {
-      text:
-        'Every new request enters the administrator review queue as PENDING and does not lock the hall yet. Administrators verify availability with a conflict check before changing the status to APPROVED (which locks the slot) or REJECTED (with decision notes).',
-      links: [
-        { label: 'How It Works', href: '/how-it-works' },
-        { label: 'View My Requests', href: '/my-requests' },
-        { label: 'Track Request', href: '/track' },
-      ],
-    };
-  }
-
-  // 3. Maintenance & availability
-  if (
+  // 2. Availability lookup (real Supabase bookings + maintenance; asks for missing date/time)
+  const isAvailabilityFollowUp =
+    context.pendingIntent === 'availability' &&
+    Boolean(parsedDate || parsedTime.startTime || context.selectedHall);
+  const isAvailabilityIntent =
     q.includes('availability') ||
     q.includes('available slot') ||
     q.includes('maintenance') ||
     q.includes('conflict') ||
-    q.includes('block') ||
     q.includes('open date') ||
-    q.includes('free')
-  ) {
-    const live = await fetchLiveTodayAvailabilitySummary();
-    const liveNote = live
-      ? ` Right now for ${live.date}, ${live.openAllDay} of ${live.total} active halls have no scheduled conflicts.`
-      : '';
-    return {
-      text: `You can check live date and hourly slot availability on any hall page without signing in.${liveNote} Only APPROVED bookings and active maintenance windows (SCHEDULED or IN_PROGRESS) block slots—PENDING requests do not block availability.`,
-      links: [
-        { label: 'Browse Halls & Check Dates', href: '/halls' },
-        { label: 'Service Status', href: '/status' },
-      ],
-    };
+    Boolean(parsedDate && (q.includes('available') || q.includes('free') || q.includes('check'))) ||
+    isAvailabilityFollowUp;
+
+  if (isAvailabilityIntent) {
+    const hallQuery = extractHallQueryForAvailability(trimmed);
+    const effectiveHallId = !hallQuery && context.selectedHall ? context.selectedHall.id : undefined;
+    const effectiveDate = parsedDate || context.date;
+
+    const res = await callAssistantApi<{
+      status?: string;
+      hall?: AssistantHallCard;
+      halls?: AssistantHallCard[];
+      date?: string;
+      startTime?: string;
+      endTime?: string;
+      timezone?: string;
+      isAvailable?: boolean;
+      message?: string;
+      bookedSlots?: string[];
+      maintenanceSlots?: string[];
+      availableSlotCount?: number;
+      totalSlotCount?: number;
+      error?: string;
+    }>({
+      action: 'check_availability',
+      hallId: effectiveHallId,
+      hallQuery,
+      date: effectiveDate,
+      startTime: parsedTime.startTime,
+      endTime: parsedTime.endTime,
+    });
+
+    if (!res.ok) {
+      return {
+        text: res.data.error || 'Unable to check live availability right now.',
+        links: [{ label: 'Browse Halls', href: '/halls' }],
+      };
+    }
+
+    const data = res.data;
+
+    if (data.status === 'NEEDS_HALL' || data.status === 'MULTIPLE_HALLS_MATCHED') {
+      const msg =
+        data.status === 'MULTIPLE_HALLS_MATCHED'
+          ? 'Multiple halls matched that name. Please pick one below or specify the full hall name along with your date (YYYY-MM-DD):'
+          : 'Which hall would you like to check? Enter the hall name and date (for example: "Ravindra Kalakshetra on 2026-12-25 from 10:00 to 14:00"), or pick a hall below:';
+      return {
+        text: msg,
+        halls: data.halls,
+        nextContext: { pendingIntent: 'availability', date: effectiveDate },
+      };
+    }
+
+    if (data.status === 'NEEDS_DATE' && data.hall) {
+      return {
+        text: `What date would you like to check for ${data.hall.name}? Pick a date below or type a date in YYYY-MM-DD format (or "today" / "tomorrow").`,
+        halls: [data.hall],
+        datePickerHall: data.hall,
+        nextContext: { pendingIntent: 'availability', selectedHall: data.hall },
+      };
+    }
+
+    if (data.status === 'PAST_DATE' && data.hall) {
+      return {
+        text: `${data.date} is in the past. Please choose today or an upcoming date for ${data.hall.name}.`,
+        datePickerHall: data.hall,
+        nextContext: { pendingIntent: 'availability', selectedHall: data.hall },
+      };
+    }
+
+    if (data.status === 'INVALID_TIME_RANGE' && data.hall) {
+      return {
+        text: `End time must be after start time. Please provide a valid time range (for example, "10:00 to 14:00") for ${data.hall.name} on ${data.date}.`,
+        nextContext: {
+          pendingIntent: 'availability',
+          selectedHall: data.hall,
+          date: data.date,
+        },
+      };
+    }
+
+    if (data.status === 'DAY_SUMMARY_NEEDS_TIME' && data.hall) {
+      const bookedNote =
+        data.bookedSlots && data.bookedSlots.length > 0
+          ? `Approved bookings: ${data.bookedSlots.join(', ')}.`
+          : 'No approved bookings on this date.';
+      const maintNote =
+        data.maintenanceSlots && data.maintenanceSlots.length > 0
+          ? ` Scheduled maintenance: ${data.maintenanceSlots.join(', ')}.`
+          : '';
+      return {
+        text: `${data.hall.name} on ${data.date} (${data.timezone}): ${data.availableSlotCount} of ${data.totalSlotCount} hourly slots are open. ${bookedNote}${maintNote} Reply with a start and end time (e.g., "10:00 to 14:00") to check a specific slot.`,
+        halls: [{ ...data.hall, date: data.date }],
+        nextContext: {
+          pendingIntent: 'availability',
+          selectedHall: data.hall,
+          date: data.date,
+        },
+      };
+    }
+
+    if (data.status === 'SLOT_CHECKED' && data.hall) {
+      const enrichedHall: AssistantHallCard = {
+        ...data.hall,
+        date: data.date,
+        startTime: data.startTime,
+        endTime: data.endTime,
+      };
+      const statusText = data.isAvailable
+        ? `${data.hall.name} is open on ${data.date} from ${data.startTime} to ${data.endTime} (${data.timezone}). Note: submitting a request creates a PENDING review record; the slot is only locked upon administrator approval.`
+        : `${data.hall.name} is unavailable on ${data.date} from ${data.startTime} to ${data.endTime} (${data.timezone}). ${data.message || ''}`;
+
+      return {
+        text: statusText,
+        halls: [enrichedHall],
+        nextContext: {
+          pendingIntent: null,
+          selectedHall: enrichedHall,
+          date: data.date,
+        },
+      };
+    }
   }
 
-  // 4. Hall browsing
+  // 3. Hall search (retrieves active halls from Supabase with capacity/location/amenities filters)
   if (
     q.includes('view available halls') ||
     q.includes('find hall') ||
+    q.includes('search hall') ||
     q.includes('browse') ||
-    q.includes('halls') ||
+    q.includes('hall') ||
+    q.includes('capacity') ||
+    q.includes('parking') ||
+    q.includes('wheelchair') ||
     q.includes('karnataka') ||
     q.includes('bengaluru') ||
-    q.includes('district') ||
-    q.includes('capacity') ||
-    q.includes('accessibility')
+    q.includes('mysuru') ||
+    q.includes('mangaluru') ||
+    q.includes('udupi') ||
+    q.includes('hubballi') ||
+    q.includes('dharwad')
   ) {
+    // Handle "how do I book a hall?" separately before generic "hall" match
+    if (
+      q.includes('how do i book') ||
+      q.includes('booking process') ||
+      q.includes('how it works')
+    ) {
+      return {
+        text: `To book a hall: (1) Browse active halls on /halls, (2) Check live date and time availability, (3) Sign in or register before submitting (your hall and dates are preserved), (4) Submit your request (up to ${MAX_ADVANCE_BOOKING_DAYS} days ahead) as PENDING, and (5) Track administrator approval in My Requests or Track Request.`,
+        links: [
+          { label: 'How It Works', href: '/how-it-works' },
+          { label: 'Browse Halls', href: '/halls' },
+          { label: 'Sign In', href: '/login?next=%2Fhalls' },
+        ],
+      };
+    }
+
+    const criteria = parseHallSearchCriteria(trimmed);
+    const res = await callAssistantApi<{
+      totalMatches?: number;
+      halls?: AssistantHallCard[];
+      error?: string;
+    }>({
+      action: 'search_halls',
+      ...criteria,
+    });
+
+    if (!res.ok) {
+      return {
+        text: res.data.error || 'Unable to load halls from the database right now.',
+        links: [{ label: 'Open Halls Directory', href: '/halls' }],
+      };
+    }
+
+    const halls = res.data.halls || [];
+    const total = res.data.totalMatches || halls.length;
+    if (halls.length === 0) {
+      return {
+        text:
+          'No active halls matched those filters. Try broadening your location, capacity, or amenity keywords, or browse the full directory.',
+        links: [{ label: 'Browse All Halls', href: '/halls' }],
+      };
+    }
+
     return {
-      text:
-        'Anyone can browse active community halls on /halls without signing in. You can filter by district or city, guest capacity, amenities, and accessibility features, then open any hall to view its operating hours, policies, and live calendar.',
-      links: [
-        { label: 'Browse Halls', href: '/halls' },
-        { label: 'How It Works', href: '/how-it-works' },
-      ],
+      text: `Found ${total} active hall${total === 1 ? '' : 's'} matching your request. Here ${halls.length === 1 ? 'is' : 'are'} the top ${halls.length}:`,
+      halls,
+      links: [{ label: 'Browse Full Directory', href: '/halls' }],
+      nextContext: { selectedHall: halls[0], pendingIntent: null },
     };
   }
 
-  // 5. Registration & login
+  // 4. Registration & login
   if (
     q.includes('sign in') ||
     q.includes('login') ||
@@ -170,7 +491,7 @@ export async function generateHallAssistantReply(rawInput: string): Promise<Assi
   ) {
     return {
       text:
-        'You can browse halls and check availability while signed out, but you must sign in (/login) or create an account (/signup) before submitting a booking request. Your selected hall, date, time, and entered form details are saved in your browser session and restored after you sign in. Requests must use your own verified account email.',
+        'Browsing halls and checking availability is open without signing in. To submit a booking request or view My Bookings, sign in (/login) or register (/signup). If you start booking while signed out, your selected hall and schedule are preserved until you return.',
       links: [
         { label: 'Sign In', href: '/login?next=%2Fhalls' },
         { label: 'Create Account', href: '/signup?next=%2Fhalls' },
@@ -178,36 +499,23 @@ export async function generateHallAssistantReply(rawInput: string): Promise<Assi
     };
   }
 
-  // 6. Booking requests & rules
-  if (
-    q.includes('how do i book') ||
-    q.includes('book a hall') ||
-    q.includes('booking request') ||
-    q.includes('booking process') ||
-    q.includes('submit') ||
-    q.includes('reserve') ||
-    q.includes('how it works')
-  ) {
+  // 5. Booking approval & review
+  if (q.includes('approv') || q.includes('review') || q.includes('confirm')) {
     return {
-      text: `To submit a booking request: (1) Browse /halls and select a hall, (2) Pick a date (today up to ${MAX_ADVANCE_BOOKING_DAYS} days ahead) and valid start/end times, (3) Sign in or register, and (4) Enter positive attendance within hall capacity, contact details, and agree to facility policies. Every submission creates a PENDING request (REQ-YYYY-XXXX) for review.`,
+      text:
+        'New booking requests start as PENDING and do not lock the hall. Facility administrators check for overlapping approved bookings and maintenance windows before setting a request to APPROVED (which locks the slot) or REJECTED (with decision notes).',
       links: [
         { label: 'How It Works', href: '/how-it-works' },
-        { label: 'Browse Halls', href: '/halls' },
-        { label: 'Request Booking Form', href: '/request' },
+        { label: 'Track Request', href: '/track' },
       ],
     };
   }
 
-  // 7. Support & policies
-  if (
-    q.includes('support') ||
-    q.includes('help') ||
-    q.includes('contact') ||
-    q.includes('issue')
-  ) {
+  // 6. Support & policies
+  if (q.includes('support') || q.includes('help') || q.includes('contact')) {
     return {
       text:
-        'For questions about a specific booking, use the Support page (/support) with your booking reference number, or check Service Status (/status) to see if booking or email services are experiencing delays.',
+        'For booking questions, submit an inquiry on the Support page with your reference number, or check Service Status for live system health.',
       links: [
         { label: 'Contact Support', href: '/support' },
         { label: 'Service Status', href: '/status' },
@@ -218,9 +526,9 @@ export async function generateHallAssistantReply(rawInput: string): Promise<Assi
   if (q.includes('policy') || q.includes('policies') || q.includes('terms') || q.includes('privacy')) {
     return {
       text:
-        'Facility usage terms, payment guidelines, and privacy notices are available in the Legal & Compliance section.',
+        'Facility usage policies, payment terms, and privacy notices are available in Legal & Compliance.',
       links: [
-        { label: 'View Legal & Policies', href: '/legal' },
+        { label: 'Legal & Policies', href: '/legal' },
         { label: 'Privacy Center', href: '/privacy-center' },
       ],
     };
@@ -229,7 +537,7 @@ export async function generateHallAssistantReply(rawInput: string): Promise<Assi
   // Fallback with helpful navigation options
   return {
     text:
-      'I couldn’t find a specific answer for that, but you can explore the main booking tools below or ask about browsing halls, registration, availability, booking requests, approvals, or checking status.',
+      'I couldn’t match that directly, but I can search active halls by location, capacity, or amenities, check live date/time availability, or show your signed-in booking statuses. Use the links below or try a suggested question.',
     links: [
       { label: 'Browse Halls', href: '/halls' },
       { label: 'How It Works', href: '/how-it-works' },

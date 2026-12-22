@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Menu, X, Search, ShieldCheck, LogIn, User, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 import { useSupabaseUser } from '@/lib/supabase/use-user';
 import { useLanguage } from '@/lib/i18n/language-context';
 
@@ -136,6 +137,7 @@ export function CivicHeader() {
             {isConfigured && !isLoading && (
               user ? (
                 <>
+                  <NotificationBell scope="citizen" tone="light" />
                   <Link
                     href="/my-requests"
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#EBF3EE] text-[#1A3B2B] text-xs font-semibold hover:bg-[#DDECE3] transition-colors max-w-[180px]"
@@ -184,8 +186,11 @@ export function CivicHeader() {
             </Link>
           </div>
 
-          {/* Mobile Hamburger Button */}
-          <div className="flex md:hidden">
+          {/* Mobile Notification Bell + Hamburger Button */}
+          <div className="flex items-center gap-1.5 md:hidden">
+            {isConfigured && !isLoading && user && (
+              <NotificationBell scope="citizen" tone="light" />
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -222,6 +227,7 @@ export function CivicHeader() {
             {isConfigured && !isLoading && (
               user ? (
                 <>
+                  <NotificationBell scope="citizen" tone="light" />
                   <Link
                     href="/my-requests"
                     onClick={() => setMobileMenuOpen(false)}

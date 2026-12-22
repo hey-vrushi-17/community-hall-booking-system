@@ -4,12 +4,41 @@ import {
   getDaySchedule,
   getHallsAvailabilityForDate,
   getMonthAvailabilitySummary,
+  getWeekAvailabilitySummary,
 } from '@/lib/services/availability-service';
+import { TimeSlot } from '@/types';
 import { DatabaseSetupError } from '@/lib/services/hall-service';
 import { availabilityQuerySchema } from '@/lib/validation/booking-schema';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
 import { APP_TIMEZONE_LABEL } from '@/lib/config/site-config';
+
+function sanitizeSlotForPublicCalendar(slot: TimeSlot): TimeSlot {
+  if (slot.conflictReason === 'APPROVED_BOOKING') {
+    return {
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      isAvailable: false,
+      conflictReason: 'APPROVED_BOOKING',
+      conflictDetails: 'Reserved (Approved Booking)',
+      bookingStatus: 'APPROVED',
+    };
+  }
+  if (slot.conflictReason === 'MAINTENANCE_WINDOW') {
+    return {
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      isAvailable: false,
+      conflictReason: 'MAINTENANCE_WINDOW',
+      conflictDetails: 'Scheduled Facility Maintenance',
+    };
+  }
+  return {
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    isAvailable: slot.isAvailable,
+  };
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,8 +46,33 @@ export async function GET(request: NextRequest) {
     const hallId = searchParams.get('hallId');
     const date = searchParams.get('date');
     const month = searchParams.get('month');
+    const weekStart = searchParams.get('weekStart');
     const startTime = searchParams.get('startTime') || undefined;
     const endTime = searchParams.get('endTime') || undefined;
+
+    // Weekly live calendar summary for a hall (YYYY-MM-DD)
+    if (hallId && weekStart && /^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+      const rawDays = await getWeekAvailabilitySummary(hallId, weekStart);
+      const days = Object.fromEntries(
+        Object.entries(rawDays).map(([dayKey, dayVal]) => [
+          dayKey,
+          {
+            ...dayVal,
+            slots: dayVal.slots.map(sanitizeSlotForPublicCalendar),
+          },
+        ])
+      );
+      return NextResponse.json(
+        {
+          hallId,
+          weekStart,
+          timezone: APP_TIMEZONE_LABEL,
+          days,
+          dataSource: isSupabaseConfigured() ? 'LIVE_DATABASE' : 'ISOLATED_SAMPLE_STORE',
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
 
     // Monthly live calendar summary for a hall (YYYY-MM)
     if (hallId && month && /^\d{4}-\d{2}$/.test(month)) {
@@ -62,13 +116,21 @@ export async function GET(request: NextRequest) {
     const { hallId: validHallId, date: validDate, startTime: validStart, endTime: validEnd } =
       validation.data;
 
-    const schedule = await getDaySchedule(validHallId, validDate);
+    const schedule = (await getDaySchedule(validHallId, validDate)).map(
+      sanitizeSlotForPublicCalendar
+    );
 
     let slotCheck = null;
     if (validStart && validEnd) {
       const startDateTime = zonedLocalToUtcDate(validDate, validStart);
       const endDateTime = zonedLocalToUtcDate(validDate, validEnd);
-      slotCheck = await checkSlotAvailability(validHallId, startDateTime, endDateTime);
+      const rawCheck = await checkSlotAvailability(validHallId, startDateTime, endDateTime);
+      slotCheck = {
+        isAvailable: rawCheck.isAvailable,
+        message: rawCheck.isAvailable
+          ? 'Requested time slot is available.'
+          : 'This time slot conflicts with an existing approved booking or scheduled maintenance window.',
+      };
     }
 
     const isLive = isSupabaseConfigured();

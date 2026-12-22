@@ -18,7 +18,7 @@ import {
   getEffectiveHallAccessibility,
 } from '@/lib/utils/accessibility';
 import { Suspense } from 'react';
-import { DatabaseSetupError, getHallBySlug } from '@/lib/services/hall-service';
+import { DatabaseSetupError, getAllHallsSafe, getHallBySlug } from '@/lib/services/hall-service';
 import { HallDetailsInteractive } from '@/components/halls/hall-details-interactive';
 import { VenuePoliciesCard } from '@/components/halls/venue-policies-card';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
@@ -93,7 +93,17 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
     notFound();
   }
 
-  const verification = await getVenueVerificationForHall(hall.id);
+  const [verification, { halls: allActiveHalls }] = await Promise.all([
+    getVenueVerificationForHall(hall.id),
+    getAllHallsSafe(),
+  ]);
+  const hallOptions = allActiveHalls.map((h) => ({
+    id: h.id,
+    name: h.name,
+    slug: h.slug,
+    location: h.location,
+    capacity: h.capacity,
+  }));
   const accessibilityDetails = getEffectiveHallAccessibility(hall);
 
   const primaryImage = hall.images[0] || {
@@ -415,7 +425,7 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
 
         <section id="availability-section" className="pt-4 border-t border-[#E5DFD5]">
           <Suspense fallback={<div className="py-12 text-center text-sm text-[#615B52]">Loading availability schedule...</div>}>
-            <HallDetailsInteractive hall={hall} initialDateParam={date} />
+            <HallDetailsInteractive hall={hall} halls={hallOptions} initialDateParam={date} />
           </Suspense>
         </section>
       </div>

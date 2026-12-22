@@ -7,6 +7,7 @@ import {
 } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
+import { notifyCustomerBookingApproved } from '@/lib/services/in-app-notification-service';
 
 export async function POST(
   request: NextRequest,
@@ -55,6 +56,9 @@ export async function POST(
     }
 
     const hall = result.booking ? await getHallById(result.booking.hallId) : null;
+    if (result.booking && result.booking.status === 'APPROVED') {
+      await notifyCustomerBookingApproved(result.booking).catch(() => undefined);
+    }
     const emailResult =
       result.booking && result.booking.status === 'APPROVED'
         ? await sendBookingReceiptEmail(result.booking, hall, decisionNotes)

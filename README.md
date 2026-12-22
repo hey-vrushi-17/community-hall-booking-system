@@ -13,7 +13,7 @@ CivicSpaces is a full-stack community hall booking and facility management platf
 ### Public Visitors & Requesters
 - **Landing Page (`/`)**: Explains the reservation review workflow, public policies, featured venues, and configurable help desk details.
 - **Hall Directory (`/halls`)**: Search active halls and filter by **available event date**, **guest capacity**, **city/location**, and **amenities**.
-- **Hall Details & Live Schedule (`/halls/[slug]`)**: View capacity, amenities, operating hours, usage policies, and a real-time hourly availability calendar showing approved bookings and active maintenance closures.
+- **Hall Details & Live Schedule (`/halls/[slug]`)**: View capacity, amenities, operating hours, usage policies, and an interactive **Month, Week, and Day** availability calendar with a hall selector dropdown, real-time Supabase approved booking and maintenance indicators, past-date/past-time protection, and privacy-redacted public conflict labels.
 - **Booking Request Flow (`/request` & in-page modal)**: Submit structured `PENDING` booking requests validated by Zod and server business rules (capacity limits, operating hours, date validity, and slot conflicts).
 - **Confirmation & Status Tracking (`/request/confirmation`, `/track`)**: Review submitted requests by reference code (`REQ-YYYY-XXXX`) with privacy-masked contact fields for unauthenticated lookups.
 - **Supabase Auth & Citizen Portal (`/my-requests`, `/auth/callback`, `/auth/update-password`)**: Sign up, sign in, sign out, reset forgotten passwords, update contact profile, view personal booking requests under RLS, and **cancel pending requests**.

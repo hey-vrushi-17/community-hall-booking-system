@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 import { AdminUser } from '@/lib/auth/admin-auth';
 
 interface AdminHeaderProps {
@@ -190,6 +191,7 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto">
+            <NotificationBell scope="admin" tone="light" />
             <Button
               variant="outline"
               size="sm"

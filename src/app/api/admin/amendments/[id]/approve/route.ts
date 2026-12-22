@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { approveBookingAmendment } from '@/lib/services/amendment-store';
 import { rethrowNextControlFlowError } from '@/lib/supabase/config';
+import { notifyCustomerBookingChangedByAdmin } from '@/lib/services/in-app-notification-service';
 
 export async function POST(
   request: NextRequest,
@@ -35,6 +36,14 @@ export async function POST(
         { error: result.error || 'Unable to approve booking amendment.' },
         { status: result.statusCode || 400 }
       );
+    }
+
+    if (result.booking && result.amendment) {
+      await notifyCustomerBookingChangedByAdmin(
+        result.booking,
+        `amendment-${result.amendment.id}`,
+        `Schedule/setup amendment (${result.amendment.amendmentReference}) was approved and applied.`
+      ).catch(() => undefined);
     }
 
     return NextResponse.json({

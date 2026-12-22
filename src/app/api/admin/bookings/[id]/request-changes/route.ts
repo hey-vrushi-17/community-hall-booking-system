@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { requestBookingChanges, getBookingById } from '@/lib/services/booking-store';
 import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import { notifyCustomerBookingChangedByAdmin } from '@/lib/services/in-app-notification-service';
 
 export async function POST(
   request: NextRequest,
@@ -48,6 +49,12 @@ export async function POST(
         { status: 400 }
       );
     }
+
+    await notifyCustomerBookingChangedByAdmin(
+      result.booking,
+      `changes-${Date.now()}`,
+      `Administrator requested changes: ${decisionNotes}`
+    ).catch(() => undefined);
 
     const emailResult = await sendBookingNotificationEmail(
       'CHANGES_REQUESTED',

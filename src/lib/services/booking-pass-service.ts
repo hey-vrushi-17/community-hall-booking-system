@@ -229,10 +229,13 @@ export function generatePrintableBookingPassHtml(
 
     <div class="pass-body">
       <div>
+        <span class="label">Booking Status</span>
+        <span class="value" style="color: #1A3B2B;">APPROVED (Confirmed)</span>
+
         <span class="label">Event</span>
         <span class="value">${escapeHtml(pass.eventName)}</span>
 
-        <span class="label">Venue</span>
+        <span class="label">Hall Name</span>
         <span class="value">${escapeHtml(pass.venue)}</span>
 
         <span class="label">Event Date</span>

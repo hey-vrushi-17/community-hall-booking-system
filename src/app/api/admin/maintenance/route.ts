@@ -7,6 +7,7 @@ import {
 } from '@/lib/services/booking-store';
 import { maintenanceFormSchema } from '@/lib/validation/booking-schema';
 import { sendMaintenanceImpactEmail } from '@/lib/services/email-service';
+import { notifyAdminsMaintenanceConflict } from '@/lib/services/in-app-notification-service';
 
 export async function GET() {
   const session = await getAdminSession();
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest) {
     let failedEmailCount = 0;
 
     if (result.maintenance && affectedBookings.length > 0) {
+      await notifyAdminsMaintenanceConflict(result.maintenance, affectedBookings).catch(
+        () => undefined
+      );
       for (const booking of affectedBookings) {
         const emailResult = await sendMaintenanceImpactEmail({
           booking,

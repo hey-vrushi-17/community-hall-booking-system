@@ -7,6 +7,7 @@ import {
   sendWaitlistSlotOpenEmail,
 } from '@/lib/services/email-service';
 import { notifyNextWaitlistForOpenedSlot } from '@/lib/services/waitlist-store';
+import { notifyCustomerBookingCancelledByAdmin } from '@/lib/services/in-app-notification-service';
 
 export async function POST(
   request: NextRequest,
@@ -49,6 +50,8 @@ export async function POST(
         { status: 400 }
       );
     }
+
+    await notifyCustomerBookingCancelledByAdmin(result.booking, decisionNotes).catch(() => undefined);
 
     const emailResult = await sendBookingNotificationEmail(
       'DECLINED',
