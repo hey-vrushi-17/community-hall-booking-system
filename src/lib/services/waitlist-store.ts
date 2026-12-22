@@ -7,6 +7,7 @@ import { getSystemSettings } from '@/lib/services/settings-store';
 import { checkSlotAvailability } from '@/lib/services/availability-service';
 import { APP_TIMEZONE } from '@/lib/config/site-config';
 import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
+import { notifyCustomerWaitlistSlotOpen } from '@/lib/services/in-app-notification-service';
 
 export const WAITLIST_CLAIM_WINDOW_HOURS = 4;
 
@@ -30,6 +31,7 @@ interface DatabaseWaitlistRow {
   requester_name: string;
   requester_email: string;
   requester_phone: string;
+  expected_attendees?: number | null;
   booking_date: string;
   start_time: string;
   end_time: string;
@@ -49,6 +51,8 @@ function mapWaitlistRow(row: DatabaseWaitlistRow): WaitlistEntry {
     requesterName: row.requester_name,
     requesterEmail: row.requester_email,
     requesterPhone: row.requester_phone,
+    expectedAttendees:
+      typeof row.expected_attendees === 'number' ? row.expected_attendees : null,
     bookingDate: row.booking_date,
     startTime: row.start_time,
     endTime: row.end_time,
@@ -119,30 +123,48 @@ async function persistWaitlistEntry(
   if (isSupabaseConfigured()) {
     const adminClient = createAdminClient();
     if (adminClient) {
-      const { data, error } = await adminClient
+      const baseRow = {
+        id: entry.id,
+        hall_id: entry.hallId,
+        hall_name: entry.hallName,
+        user_id: toNullableUuid(entry.userId),
+        requester_name: entry.requesterName,
+        requester_email: entry.requesterEmail,
+        requester_phone: entry.requesterPhone,
+        booking_date: entry.bookingDate,
+        start_time: entry.startTime,
+        end_time: entry.endTime,
+        status: entry.status,
+        notified_at: entry.notifiedAt || null,
+        expires_at: entry.expiresAt || null,
+        created_at: entry.createdAt,
+        updated_at: entry.updatedAt,
+      };
+      const fullRow = {
+        ...baseRow,
+        expected_attendees: entry.expectedAttendees ?? null,
+      };
+
+      let { data, error } = await adminClient
         .from('booking_waitlist')
-        .upsert(
-          {
-            id: entry.id,
-            hall_id: entry.hallId,
-            hall_name: entry.hallName,
-            user_id: toNullableUuid(entry.userId),
-            requester_name: entry.requesterName,
-            requester_email: entry.requesterEmail,
-            requester_phone: entry.requesterPhone,
-            booking_date: entry.bookingDate,
-            start_time: entry.startTime,
-            end_time: entry.endTime,
-            status: entry.status,
-            notified_at: entry.notifiedAt || null,
-            expires_at: entry.expiresAt || null,
-            created_at: entry.createdAt,
-            updated_at: entry.updatedAt,
-          },
-          { onConflict: 'id' }
-        )
+        .upsert(fullRow, { onConflict: 'id' })
         .select('*')
         .single();
+
+      if (
+        error &&
+        (error.code === 'PGRST204' ||
+          error.code === '42703' ||
+          /expected_attendees|column|schema cache/i.test(error.message || ''))
+      ) {
+        const fallback = await adminClient
+          .from('booking_waitlist')
+          .upsert(baseRow, { onConflict: 'id' })
+          .select('*')
+          .single();
+        data = fallback.data;
+        error = fallback.error;
+      }
 
       if (!error && data) {
         const mapped = mapWaitlistRow(data as unknown as DatabaseWaitlistRow);
@@ -178,6 +200,7 @@ export async function joinWaitlist(params: {
   requesterName: string;
   requesterEmail: string;
   requesterPhone: string;
+  expectedAttendees?: number | null;
   bookingDate: string;
   startTime: string;
   endTime: string;
@@ -191,7 +214,7 @@ export async function joinWaitlist(params: {
     (w) =>
       w.hallId === params.hallId &&
       w.bookingDate === params.bookingDate &&
-      w.status === 'WAITING'
+      (w.status === 'WAITING' || w.status === 'NOTIFIED')
   );
 
   const existing = matchingSlot.find(
@@ -214,6 +237,10 @@ export async function joinWaitlist(params: {
     requesterName: params.requesterName.trim(),
     requesterEmail: emailLower,
     requesterPhone: params.requesterPhone.trim(),
+    expectedAttendees:
+      typeof params.expectedAttendees === 'number' && params.expectedAttendees > 0
+        ? params.expectedAttendees
+        : null,
     bookingDate: params.bookingDate,
     startTime: params.startTime,
     endTime: params.endTime,
@@ -337,11 +364,13 @@ export async function notifyNextWaitlistForOpenedSlot(params: {
     updatedAt: nowIso,
   };
 
-  return persistWaitlistEntry(
+  const saved = await persistWaitlistEntry(
     updated,
     'WAITLIST_NOTIFIED',
     `Notified next waitlist user ${updated.requesterEmail} for ${updated.hallName} on ${updated.bookingDate} (${claimWindowHours}h window, expires ${expiresIso})`
   );
+  await notifyCustomerWaitlistSlotOpen(saved).catch(() => undefined);
+  return saved;
 }
 
 export async function claimWaitlistSlot(params: {
@@ -434,7 +463,7 @@ export async function claimWaitlistSlot(params: {
       eventType: params.eventType || 'Community Meeting',
       expectedAttendees: Math.min(
         hall?.capacity || 50,
-        Math.max(1, params.expectedAttendees || 25)
+        Math.max(1, params.expectedAttendees || entry.expectedAttendees || 25)
       ),
       bookingDate: entry.bookingDate,
       startTime: entry.startTime,

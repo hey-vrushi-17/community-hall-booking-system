@@ -1,4 +1,6 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
 import { HallManagementClient } from '@/components/admin/hall-management-client';
 
@@ -10,6 +12,10 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminHallsPage() {
+  const session = await requireAdminOnly();
+  if (!session.isAuthenticated || !session.user) {
+    redirect('/admin/calendar');
+  }
   const halls = await getAllHallsAdmin(true);
 
   return (

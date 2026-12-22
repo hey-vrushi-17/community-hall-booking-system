@@ -1,8 +1,10 @@
 import { Metadata } from 'next';
+import { canAccessHall, getAdminSession } from '@/lib/auth/admin-auth';
 import { getAllBookings, getAllMaintenance } from '@/lib/services/booking-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
 import { getAllDamageReports } from '@/lib/services/damage-report-store';
 import { listStaffTasks } from '@/lib/services/staff-task-store';
+import { redactBookingCustomerContact } from '@/lib/services/staff-service';
 import { AdminCalendarClient } from '@/components/admin/admin-calendar-client';
 
 export const metadata: Metadata = {
@@ -13,13 +15,34 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminCalendarPage() {
-  const [bookings, maintenance, halls, damageReports, inspectionTasks] = await Promise.all([
-    getAllBookings(),
-    getAllMaintenance(),
-    getAllHallsAdmin(true),
-    getAllDamageReports(),
-    listStaffTasks({ category: 'INSPECTION' }),
-  ]);
+  const session = await getAdminSession();
+  const [allBookings, allMaintenance, allHalls, allDamageReports, allInspectionTasks] =
+    await Promise.all([
+      getAllBookings(),
+      getAllMaintenance(),
+      getAllHallsAdmin(true),
+      getAllDamageReports(),
+      listStaffTasks({ category: 'INSPECTION' }),
+    ]);
+
+  const isStaff = session.user?.role === 'STAFF';
+  const bookings = isStaff
+    ? allBookings
+        .filter((b) => canAccessHall(session.user, b.hallId))
+        .map(redactBookingCustomerContact)
+    : allBookings;
+  const maintenance = isStaff
+    ? allMaintenance.filter((m) => canAccessHall(session.user, m.hallId))
+    : allMaintenance;
+  const halls = isStaff
+    ? allHalls.filter((h) => canAccessHall(session.user, h.id))
+    : allHalls;
+  const damageReports = isStaff
+    ? allDamageReports.filter((d) => canAccessHall(session.user, d.hallId))
+    : allDamageReports;
+  const inspectionTasks = isStaff
+    ? allInspectionTasks.filter((t) => Boolean(t.hallId && canAccessHall(session.user, t.hallId)))
+    : allInspectionTasks;
 
   return (
     <div className="space-y-6">

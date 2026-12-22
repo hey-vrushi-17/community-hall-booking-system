@@ -13,7 +13,7 @@ import {
   Calendar,
   History,
 } from 'lucide-react';
-import { AdminDashboardSummary, AuditEvent, Hall } from '@/types';
+import { AdminDashboardSummary, AuditEvent, BookingCheckInRecord, Hall } from '@/types';
 import type { AdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
 import { AdminAnalyticsSection } from '@/components/admin/admin-analytics-section';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ interface AdminDashboardClientProps {
   halls: Hall[];
   recentAuditEvents: AuditEvent[];
   initialAnalyticsReport?: AdminAnalyticsReport;
+  recentCheckIns?: BookingCheckInRecord[];
 }
 
 export function AdminDashboardClient({
@@ -31,6 +32,7 @@ export function AdminDashboardClient({
   halls,
   recentAuditEvents,
   initialAnalyticsReport,
+  recentCheckIns = [],
 }: AdminDashboardClientProps) {
   const tzLabel = getTimezoneLabel();
 
@@ -396,6 +398,77 @@ export function AdminDashboardClient({
             </div>
           )}
         </div>
+      </div>
+
+      {/* 5. Event Check-In & Check-Out History */}
+      <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs space-y-4">
+        <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-[#1A3B2B]" />
+              Recent Event Check-In &amp; Check-Out History
+            </h3>
+            <span className="text-[11px] text-[#615B52]">
+              Live arrival and departure timestamps recorded by venue staff
+            </span>
+          </div>
+          <Link
+            href="/admin/check-in"
+            className="text-xs text-[#1A3B2B] font-semibold hover:underline flex items-center gap-1"
+          >
+            <span>Open Check-In Console</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
+        </div>
+
+        {recentCheckIns.length === 0 ? (
+          <div className="py-6 text-center text-xs text-[#615B52]">
+            No event check-ins or check-outs recorded yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#E5DFD5] text-[#615B52] text-[11px] uppercase">
+                  <th className="py-2 pr-3 font-semibold">Reference</th>
+                  <th className="py-2 pr-3 font-semibold">Event &amp; Hall</th>
+                  <th className="py-2 pr-3 font-semibold">Status</th>
+                  <th className="py-2 pr-3 font-semibold">Checked In</th>
+                  <th className="py-2 font-semibold">Checked Out</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE6]">
+                {recentCheckIns.map((rec) => (
+                  <tr key={rec.bookingId} className="hover:bg-[#FBF9F5]">
+                    <td className="py-2.5 pr-3 font-mono font-semibold text-[#18283E] whitespace-nowrap">
+                      <Link
+                        href={`/admin/check-in?q=${encodeURIComponent(rec.referenceNumber)}`}
+                        className="hover:underline"
+                      >
+                        {rec.referenceNumber}
+                      </Link>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <span className="font-semibold text-[#1C1917] block">{rec.eventName}</span>
+                      <span className="text-[11px] text-[#615B52]">{rec.hallName}</span>
+                    </td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#EBF3EE] text-[#1A3B2B]">
+                        {rec.status.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3 text-[#47433E] whitespace-nowrap">
+                      {rec.checkedInAt ? formatDateTimeInAppTz(rec.checkedInAt) : '—'}
+                    </td>
+                    <td className="py-2.5 text-[#47433E] whitespace-nowrap">
+                      {rec.checkedOutAt ? formatDateTimeInAppTz(rec.checkedOutAt) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

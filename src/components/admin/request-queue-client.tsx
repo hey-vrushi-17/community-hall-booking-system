@@ -16,10 +16,15 @@ import {
   Repeat,
   RefreshCw,
   SlidersHorizontal,
+  History,
+  Settings,
 } from 'lucide-react';
+import Link from 'next/link';
 import {
+  AuditEvent,
   Booking,
   BookingAmendment,
+  BookingCancellationRequest,
   BookingPaymentRecord,
   Hall,
   RecurringBookingConflictInfo,
@@ -29,7 +34,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DecisionModal } from './decision-modal';
-import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
+import { formatDateInAppTz, formatDateTimeInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import { formatRecurrenceLabel } from '@/lib/utils/recurrence';
 
 interface RequestQueueClientProps {
@@ -37,6 +42,8 @@ interface RequestQueueClientProps {
   halls: Hall[];
   initialRecurringSeries?: RecurringBookingSeries[];
   initialAmendments?: BookingAmendment[];
+  initialCancellationRequests?: BookingCancellationRequest[];
+  initialChangeHistory?: AuditEvent[];
 }
 
 const PAGE_SIZE = 10;
@@ -46,8 +53,21 @@ export function RequestQueueClient({
   halls,
   initialRecurringSeries = [],
   initialAmendments = [],
+  initialCancellationRequests = [],
+  initialChangeHistory = [],
 }: RequestQueueClientProps) {
   const [bookings, setBookings] = React.useState<Booking[]>(initialBookings);
+  const [cancellationList, setCancellationList] = React.useState<BookingCancellationRequest[]>(
+    initialCancellationRequests
+  );
+  const [selectedCancellation, setSelectedCancellation] =
+    React.useState<BookingCancellationRequest | null>(
+      initialCancellationRequests[0] || null
+    );
+  const [cancellationDecisionNotes, setCancellationDecisionNotes] = React.useState('');
+  const [cancellationActionLoading, setCancellationActionLoading] = React.useState(false);
+  const [cancellationActionError, setCancellationActionError] = React.useState<string | null>(null);
+  const [changeHistory, setChangeHistory] = React.useState<AuditEvent[]>(initialChangeHistory);
   const [amendmentsList, setAmendmentsList] = React.useState<BookingAmendment[]>(initialAmendments);
   const [selectedAmendment, setSelectedAmendment] = React.useState<BookingAmendment | null>(null);
   const [amendmentDecisionNotes, setAmendmentDecisionNotes] = React.useState('');
@@ -87,16 +107,23 @@ export function RequestQueueClient({
   const tzLabel = getTimezoneLabel();
 
   React.useEffect(() => {
-    setResendState({ status: 'idle' });
-    setRefundState({ status: 'idle' });
-    setRefundAmount('');
-    setRefundReason('');
-    if (!selectedBooking) {
-      setSelectedDocs([]);
-      setSelectedPayment(null);
-      return;
-    }
     let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setResendState({ status: 'idle' });
+      setRefundState({ status: 'idle' });
+      setRefundAmount('');
+      setRefundReason('');
+      if (!selectedBooking) {
+        setSelectedDocs([]);
+        setSelectedPayment(null);
+      }
+    });
+    if (!selectedBooking) {
+      return () => {
+        active = false;
+      };
+    }
     fetch(`/api/bookings/documents?bookingId=${encodeURIComponent(selectedBooking.id)}`, {
       cache: 'no-store',
     })
@@ -161,6 +188,69 @@ export function RequestQueueClient({
   const recurringPendingCount = recurringSeriesList.filter((s) =>
     s.items.some((it) => (it.status || 'PENDING') === 'PENDING')
   ).length;
+  const cancellationPendingCount = cancellationList.filter((c) => c.status === 'PENDING').length;
+
+  const filteredCancellations = React.useMemo(() => {
+    return cancellationList.filter((c) => {
+      if (hallFilter !== 'ALL' && c.hallId !== hallFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          c.requestReference.toLowerCase().includes(q) ||
+          c.bookingReference.toLowerCase().includes(q) ||
+          c.requesterName.toLowerCase().includes(q) ||
+          c.hallName.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [cancellationList, hallFilter, searchQuery]);
+
+  const handleCancellationDecision = async (decision: 'APPROVED' | 'REJECTED') => {
+    if (!selectedCancellation || cancellationActionLoading) return;
+    setCancellationActionLoading(true);
+    setCancellationActionError(null);
+    try {
+      const res = await fetch('/api/admin/cancellations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: selectedCancellation.id,
+          decision,
+          decisionNotes: cancellationDecisionNotes.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCancellationActionError(data.error || 'Failed to process cancellation decision.');
+        return;
+      }
+      if (data.request) {
+        setSelectedCancellation(data.request);
+        setCancellationList((prev) =>
+          prev.map((c) => (c.id === data.request.id ? data.request : c))
+        );
+      }
+      if (data.booking) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === data.booking.id ? data.booking : b))
+        );
+      }
+      setCancellationDecisionNotes('');
+      setFeedbackMessage(data.message || 'Cancellation decision saved.');
+      fetch('/api/admin/cancellations', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.changeHistory)) setChangeHistory(d.changeHistory);
+        })
+        .catch(() => undefined);
+    } catch {
+      setCancellationActionError('Network error while processing cancellation decision.');
+    } finally {
+      setCancellationActionLoading(false);
+    }
+  };
+
   const amendmentPendingCount = amendmentsList.filter((a) => a.status === 'PENDING').length;
 
   const filteredAmendments = React.useMemo(() => {
@@ -503,7 +593,9 @@ export function RequestQueueClient({
           {[
             { key: 'PENDING', label: 'Pending Review', count: pendingCount, highlight: true },
             { key: 'RECURRING', label: 'Recurring Schedules', count: recurringPendingCount, highlight: recurringPendingCount > 0 },
-            { key: 'AMENDMENTS', label: 'Amendments', count: amendmentPendingCount, highlight: amendmentPendingCount > 0 },
+            { key: 'AMENDMENTS', label: 'Reschedules & Amendments', count: amendmentPendingCount, highlight: amendmentPendingCount > 0 },
+            { key: 'CANCELLATIONS', label: 'Cancellations', count: cancellationPendingCount, highlight: cancellationPendingCount > 0 },
+            { key: 'HISTORY', label: 'Change History', count: changeHistory.length },
             { key: 'APPROVED', label: 'Approved', count: approvedCount },
             { key: 'REJECTED', label: 'Declined', count: rejectedCount },
             { key: 'ALL', label: 'All Requests', count: bookings.length },
@@ -826,6 +918,208 @@ export function RequestQueueClient({
               </div>
             )}
           </div>
+        </div>
+      ) : statusFilter === 'CANCELLATIONS' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span className="text-xs text-[#615B52]">
+              Showing <strong>{filteredCancellations.length}</strong> cancellation request
+              {filteredCancellations.length === 1 ? '' : 's'}
+            </span>
+            <Link
+              href="/admin/settings"
+              className="text-xs font-semibold text-[#1A3B2B] hover:underline flex items-center gap-1"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Configure Cancellation Rules</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 civic-card bg-white border border-[#E5DFD5] overflow-hidden divide-y divide-[#E5DFD5]">
+              {filteredCancellations.length === 0 ? (
+                <div className="p-10 text-center text-xs text-[#615B52]">
+                  No cancellation requests match your filters.
+                </div>
+              ) : (
+                filteredCancellations.map((cr) => {
+                  const isSel = selectedCancellation?.id === cr.id;
+                  return (
+                    <button
+                      key={cr.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCancellation(cr);
+                        setCancellationActionError(null);
+                      }}
+                      className={`w-full text-left p-4 hover:bg-[#FBF9F5] transition-colors space-y-1.5 ${
+                        isSel ? 'bg-[#FBF9F5] border-l-4 border-l-[#C85A32]' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#1C1917]">
+                            {cr.requestReference}
+                          </span>
+                          <span className="text-xs text-[#615B52]">for {cr.bookingReference}</span>
+                          <Badge
+                            variant={
+                              cr.status === 'APPROVED'
+                                ? 'danger'
+                                : cr.status === 'REJECTED'
+                                ? 'warning'
+                                : 'neutral'
+                            }
+                            className="text-[10px]"
+                          >
+                            {cr.status}
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] text-[#8A8275]">
+                          {formatDateInAppTz(cr.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-[#1C1917]">
+                        {cr.hallName} &bull; {cr.requesterName}
+                      </p>
+                      <p className="text-xs text-[#615B52] line-clamp-2">{cr.reason}</p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4 h-fit">
+              {!selectedCancellation ? (
+                <p className="text-xs text-[#615B52] text-center py-6">
+                  Select a cancellation request to review.
+                </p>
+              ) : (
+                <>
+                  <div className="border-b border-[#E5DFD5] pb-3">
+                    <span className="font-mono text-xs font-bold text-[#C85A32]">
+                      {selectedCancellation.requestReference}
+                    </span>
+                    <h4 className="text-base font-bold text-[#1C1917]">
+                      Booking {selectedCancellation.bookingReference}
+                    </h4>
+                    <p className="text-xs text-[#615B52]">{selectedCancellation.hallName}</p>
+                  </div>
+
+                  <div className="p-3 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-1.5">
+                    <p>
+                      <strong>Customer:</strong> {selectedCancellation.requesterName} (
+                      {selectedCancellation.requesterEmail})
+                    </p>
+                    <p>
+                      <strong>Notice Rule ({selectedCancellation.cancellationWindowHours}h):</strong>{' '}
+                      <span
+                        className={
+                          selectedCancellation.withinCancellationWindow
+                            ? 'text-[#1A3B2B] font-semibold'
+                            : 'text-[#B42318] font-semibold'
+                        }
+                      >
+                        {selectedCancellation.withinCancellationWindow
+                          ? 'Within cancellation window'
+                          : 'Late request (inside notice window)'}
+                      </span>
+                    </p>
+                    <p>
+                      <strong>Reason:</strong> {selectedCancellation.reason}
+                    </p>
+                  </div>
+
+                  {cancellationActionError && (
+                    <div className="p-2.5 rounded bg-[#FEF3F2] border border-[#FECDCA] text-xs text-[#B42318]">
+                      {cancellationActionError}
+                    </div>
+                  )}
+
+                  {selectedCancellation.status === 'PENDING' ? (
+                    <div className="space-y-3">
+                      <textarea
+                        rows={2}
+                        value={cancellationDecisionNotes}
+                        onChange={(e) => setCancellationDecisionNotes(e.target.value)}
+                        placeholder="Decision notes (e.g., slot released, refund policy applied)..."
+                        className="w-full p-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5] text-xs"
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          disabled={cancellationActionLoading}
+                          onClick={() => handleCancellationDecision('APPROVED')}
+                          className="text-xs h-10"
+                        >
+                          Approve Cancellation
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={cancellationActionLoading}
+                          onClick={() => handleCancellationDecision('REJECTED')}
+                          className="text-xs h-10"
+                        >
+                          Decline Request
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-1">
+                      <p className="font-bold text-[#1C1917]">
+                        Decision: {selectedCancellation.status}
+                      </p>
+                      {selectedCancellation.decisionNotes && (
+                        <p className="text-[#615B52]">{selectedCancellation.decisionNotes}</p>
+                      )}
+                      {selectedCancellation.decidedBy && (
+                        <p className="text-[11px] text-[#8A8275]">
+                          By {selectedCancellation.decidedBy}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : statusFilter === 'HISTORY' ? (
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-3">
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+              <History className="w-4 h-4 text-[#1A3B2B]" />
+              Booking Status, Reschedule &amp; Cancellation History
+            </h3>
+            <span className="text-xs text-[#615B52]">{changeHistory.length} recorded changes</span>
+          </div>
+          {changeHistory.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[#615B52]">
+              No booking status or change history recorded yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+              {changeHistory.slice(0, 50).map((ev) => (
+                <div
+                  key={ev.id}
+                  className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-[#E5DFD5] text-[#18283E]">
+                      {ev.action}
+                    </span>
+                    <span className="text-[10px] text-[#8A8275]">
+                      {formatDateTimeInAppTz(ev.timestamp)}
+                    </span>
+                  </div>
+                  <p className="font-medium text-[#1C1917]">{ev.summary}</p>
+                  <span className="text-[11px] text-[#615B52] block">Actor: {ev.actorEmail}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : statusFilter === 'RECURRING' ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

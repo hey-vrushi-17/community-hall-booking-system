@@ -1,4 +1,4 @@
-import { Booking, MaintenanceWindow } from '@/types';
+import { Booking, MaintenanceWindow, WaitlistEntry } from '@/types';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
@@ -12,7 +12,8 @@ export type InAppNotificationType =
   | 'BOOKING_CANCELLED_BY_ADMIN'
   | 'BOOKING_CHANGED_BY_ADMIN'
   | 'ADMIN_NEW_BOOKING_REQUEST'
-  | 'ADMIN_MAINTENANCE_CONFLICT';
+  | 'ADMIN_MAINTENANCE_CONFLICT'
+  | 'WAITLIST_SLOT_OPEN';
 
 export interface InAppNotification {
   id: string;
@@ -287,6 +288,20 @@ export async function notifyAdminsMaintenanceConflict(
     linkHref: '/admin/maintenance',
     bookingId: affectedBookings[0]?.id || null,
     referenceNumber: affectedBookings[0]?.referenceNumber || null,
+  });
+}
+
+export async function notifyCustomerWaitlistSlotOpen(entry: WaitlistEntry) {
+  return createInAppNotification({
+    eventKey: `waitlist:${entry.id}:SLOT_OPEN:${entry.notifiedAt || entry.updatedAt}`,
+    recipientUserId: entry.userId,
+    recipientRole: 'CITIZEN',
+    notificationType: 'WAITLIST_SLOT_OPEN',
+    title: 'Waitlist Slot Available',
+    message: `A slot opened for ${entry.hallName} on ${entry.bookingDate} (${entry.startTime}–${entry.endTime}). Open My Requests to submit your booking request before the claim window expires.`,
+    linkHref: '/my-requests',
+    bookingId: null,
+    referenceNumber: null,
   });
 }
 

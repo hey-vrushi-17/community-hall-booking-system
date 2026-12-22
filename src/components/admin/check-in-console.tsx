@@ -26,16 +26,49 @@ interface CheckInItem {
   checkIn: BookingCheckInRecord;
 }
 
+interface CheckInWindowInfo {
+  canCheckIn: boolean;
+  reason: string | null;
+}
+
 interface CheckInConsoleProps {
   initialItems: CheckInItem[];
+  initialQuery?: string;
+}
+
+function getClientWindowInfo(booking: Booking): CheckInWindowInfo {
+  if (booking.status !== 'APPROVED') {
+    return {
+      canCheckIn: false,
+      reason: `Booking status is ${booking.status} (must be APPROVED).`,
+    };
+  }
+  const nowMs = Date.now();
+  const startMs = new Date(booking.startTime).getTime();
+  const endMs = new Date(booking.endTime).getTime();
+  const windowStart = startMs - 120 * 60_000;
+  const windowEnd = endMs + 60 * 60_000;
+  if (nowMs < windowStart) {
+    return {
+      canCheckIn: false,
+      reason: `Check-in opens 120 minutes before the event (${formatTimeInAppTz(new Date(windowStart).toISOString())}).`,
+    };
+  }
+  if (nowMs > windowEnd) {
+    return {
+      canCheckIn: false,
+      reason: 'Check-in window closed 60 minutes after the scheduled event end time.',
+    };
+  }
+  return { canCheckIn: true, reason: null };
 }
 
 type FilterTab = 'ALL' | CheckInStatus;
 
-export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
+export function CheckInConsole({ initialItems, initialQuery }: CheckInConsoleProps) {
   const tzLabel = getTimezoneLabel();
   const [items, setItems] = React.useState<CheckInItem[]>(initialItems);
-  const [lookupInput, setLookupInput] = React.useState('');
+  const [lookupInput, setLookupInput] = React.useState(initialQuery || '');
   const [lookupError, setLookupError] = React.useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = React.useState(false);
 
@@ -43,6 +76,7 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
     booking: Booking;
     checkIn: BookingCheckInRecord;
     detectedVia: 'REFERENCE' | 'QR_CODE' | 'LIST';
+    windowStatus?: CheckInWindowInfo;
   } | null>(() =>
     initialItems[0]
       ? {
@@ -54,10 +88,16 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
   );
 
   // Check-in & Inspection form state
-  const [checkInNotes, setCheckInNotes] = React.useState('');
-  const [hallInspected, setHallInspected] = React.useState(false);
-  const [inspectionSummary, setInspectionSummary] = React.useState('');
-  const [followUpTasks, setFollowUpTasks] = React.useState<FollowUpTask[]>([]);
+  const [checkInNotes, setCheckInNotes] = React.useState(initialItems[0]?.checkIn.checkInNotes || '');
+  const [hallInspected, setHallInspected] = React.useState(
+    Boolean(initialItems[0]?.checkIn.hallInspected)
+  );
+  const [inspectionSummary, setInspectionSummary] = React.useState(
+    initialItems[0]?.checkIn.inspectionSummary || ''
+  );
+  const [followUpTasks, setFollowUpTasks] = React.useState<FollowUpTask[]>(
+    initialItems[0]?.checkIn.followUpTasks || []
+  );
   const [newTaskTitle, setNewTaskTitle] = React.useState('');
   const [newTaskAssignee, setNewTaskAssignee] = React.useState('');
   const [newTaskDueDate, setNewTaskDueDate] = React.useState('');
@@ -83,12 +123,6 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
     setFollowUpTasks(rec.followUpTasks || []);
     setActionMessage(null);
   }, []);
-
-  React.useEffect(() => {
-    if (selected) {
-      syncFormFromRecord(selected.checkIn);
-    }
-  }, [selected?.booking.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stopCamera = React.useCallback(() => {
     if (streamRef.current) {
@@ -145,6 +179,7 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
         booking: data.booking,
         checkIn: data.checkIn,
         detectedVia: data.detectedVia || 'REFERENCE',
+        windowStatus: data.windowStatus,
       });
       syncFormFromRecord(data.checkIn);
     } catch {
@@ -153,6 +188,33 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
       setIsLookingUp(false);
     }
   };
+
+  React.useEffect(() => {
+    if (!initialQuery) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/admin/check-in?q=${encodeURIComponent(initialQuery)}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.booking && data.checkIn) {
+          setSelected({
+            booking: data.booking,
+            checkIn: data.checkIn,
+            detectedVia: data.detectedVia || 'QR_CODE',
+            windowStatus: data.windowStatus,
+          });
+          syncFormFromRecord(data.checkIn);
+        }
+      } catch {
+        // Ignore initial auto-lookup network error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialQuery, syncFormFromRecord]);
 
   const startQrScanner = async () => {
     setScannerError(null);
@@ -236,6 +298,37 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
       });
     } catch {
       setActionMessage({ type: 'error', text: 'Network error during check-in.' });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleCheckOut = async () => {
+    if (!selected) return;
+    setActionBusy(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/admin/check-in', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'CHECK_OUT',
+          referenceNumber: selected.booking.referenceNumber,
+          notes: checkInNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMessage({ type: 'error', text: data?.error || 'Failed to record check-out.' });
+        return;
+      }
+      updateItemInList(data.checkIn);
+      setActionMessage({
+        type: 'success',
+        text: `Recorded check-out for ${selected.booking.referenceNumber}.`,
+      });
+    } catch {
+      setActionMessage({ type: 'error', text: 'Network error during check-out.' });
     } finally {
       setActionBusy(false);
     }
@@ -476,25 +569,47 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
             </div>
 
             {selected.checkIn.checkedInAt && (
-              <div className="p-3 rounded-md bg-[#EBF3EE] border border-[#CDE3D5] text-xs text-[#1A3B2B] flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>
-                  Checked in on {new Date(selected.checkIn.checkedInAt).toLocaleString()} by{' '}
-                  <strong>{selected.checkIn.checkedInBy}</strong>
-                  {selected.checkIn.verifiedVia ? ` (${selected.checkIn.verifiedVia})` : ''}.
-                </span>
+              <div className="p-3 rounded-md bg-[#EBF3EE] border border-[#CDE3D5] text-xs text-[#1A3B2B] space-y-1.5">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Checked in on {new Date(selected.checkIn.checkedInAt).toLocaleString()} by{' '}
+                    <strong>{selected.checkIn.checkedInBy}</strong>
+                    {selected.checkIn.verifiedVia ? ` (${selected.checkIn.verifiedVia})` : ''}.
+                  </span>
+                </div>
+                {selected.checkIn.checkedOutAt && (
+                  <div className="flex items-start gap-2 pt-1 border-t border-[#CDE3D5]">
+                    <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Checked out on {new Date(selected.checkIn.checkedOutAt).toLocaleString()} by{' '}
+                      <strong>{selected.checkIn.checkedOutBy}</strong>.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
+            {selected.booking.status === 'APPROVED' &&
+              selected.checkIn.status === 'NOT_CHECKED_IN' &&
+              (() => {
+                const win = selected.windowStatus || getClientWindowInfo(selected.booking);
+                return !win.canCheckIn && win.reason ? (
+                  <Alert variant="warning" title="Outside Check-In Time Window">
+                    {win.reason}
+                  </Alert>
+                ) : null;
+              })()}
+
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-[#47433E]">
-                Check-In Notes (ID verified, key handoff, etc.)
+                Check-In / Check-Out Notes (ID verified, key handoff, etc.)
               </label>
               <textarea
                 rows={2}
                 value={checkInNotes}
                 onChange={(e) => setCheckInNotes(e.target.value)}
-                placeholder="Optional arrival or key-handoff notes..."
+                placeholder="Optional arrival, key-handoff, or departure notes..."
                 className="w-full p-2.5 rounded-md border border-[#D8CBB8] bg-[#FBF9F5] text-xs text-[#1C1917]"
               />
             </div>
@@ -505,21 +620,39 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
               </Alert>
             )}
 
-            <Button
-              type="button"
-              disabled={
-                actionBusy ||
-                selected.booking.status !== 'APPROVED' ||
-                selected.checkIn.status !== 'NOT_CHECKED_IN'
-              }
-              onClick={handleCheckIn}
-              className="w-full bg-[#1A3B2B] hover:bg-[#132B20] text-white gap-1.5"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {selected.checkIn.status === 'NOT_CHECKED_IN'
-                ? 'Verify & Check In Booking'
-                : 'Already Checked In'}
-            </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Button
+                type="button"
+                disabled={
+                  actionBusy ||
+                  selected.booking.status !== 'APPROVED' ||
+                  selected.checkIn.status !== 'NOT_CHECKED_IN' ||
+                  !(selected.windowStatus || getClientWindowInfo(selected.booking)).canCheckIn
+                }
+                onClick={handleCheckIn}
+                className="w-full h-11 bg-[#1A3B2B] hover:bg-[#132B20] text-white gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {selected.checkIn.status === 'NOT_CHECKED_IN'
+                  ? 'Verify & Check In'
+                  : 'Checked In'}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                disabled={
+                  actionBusy ||
+                  !selected.checkIn.checkedInAt ||
+                  Boolean(selected.checkIn.checkedOutAt)
+                }
+                onClick={handleCheckOut}
+                className="w-full h-11 border-[#18283E] text-[#18283E] hover:bg-[#F3F5F8] gap-1.5"
+              >
+                <Clock className="w-4 h-4" />
+                {selected.checkIn.checkedOutAt ? 'Checked Out' : 'Record Check-Out'}
+              </Button>
+            </div>
           </div>
 
           {/* Right: Post-Event Hall Inspection & Follow-Up Tasks */}
@@ -723,9 +856,10 @@ export function CheckInConsole({ initialItems }: CheckInConsoleProps) {
                     type="button"
                     size="sm"
                     variant={isSelected ? 'secondary' : 'outline'}
-                    onClick={() =>
-                      setSelected({ booking, checkIn, detectedVia: 'LIST' })
-                    }
+                    onClick={() => {
+                      setSelected({ booking, checkIn, detectedVia: 'LIST' });
+                      syncFormFromRecord(checkIn);
+                    }}
                     className="text-xs shrink-0"
                   >
                     {isSelected ? 'Selected' : 'Open Check-In'}

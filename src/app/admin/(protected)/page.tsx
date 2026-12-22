@@ -1,7 +1,10 @@
 import { Metadata } from 'next';
 import { connection } from 'next/server';
+import { redirect } from 'next/navigation';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getAdminDashboardSummary, getAuditEvents } from '@/lib/services/booking-store';
 import { getAdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
+import { listApprovedBookingsWithCheckIn } from '@/lib/services/checkin-store';
 import { DatabaseSetupError, getAllHallsAdmin } from '@/lib/services/hall-service';
 import { AdminDashboardClient } from '@/components/admin/admin-dashboard-client';
 import { AlertTriangle } from 'lucide-react';
@@ -16,23 +19,38 @@ export const instant = false;
 
 export default async function AdminDashboardPage() {
   await connection();
+  const adminSession = await requireAdminOnly();
+  if (!adminSession.isAuthenticated || !adminSession.user) {
+    redirect('/admin/calendar');
+  }
   let summary = null;
   let halls = null;
   let recentAudit = null;
   let analyticsReport = null;
+  let recentCheckIns = null;
   let dbError: string | null = null;
 
   try {
-    const [s, h, a, r] = await Promise.all([
+    const [s, h, a, r, c] = await Promise.all([
       getAdminDashboardSummary(),
       getAllHallsAdmin(true),
       getAuditEvents(),
       getAdminAnalyticsReport(),
+      listApprovedBookingsWithCheckIn(),
     ]);
     summary = s;
     halls = h;
     recentAudit = a;
     analyticsReport = r;
+    recentCheckIns = c
+      .map((item) => item.checkIn)
+      .filter((rec) => rec.checkedInAt || rec.checkedOutAt || rec.status !== 'NOT_CHECKED_IN')
+      .sort(
+        (x, y) =>
+          new Date(y.checkedOutAt || y.checkedInAt || y.updatedAt).getTime() -
+          new Date(x.checkedOutAt || x.checkedInAt || x.updatedAt).getTime()
+      )
+      .slice(0, 8);
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);
     dbError =
@@ -67,6 +85,7 @@ export default async function AdminDashboardPage() {
         halls={halls}
         recentAuditEvents={recentAudit.slice(0, 6)}
         initialAnalyticsReport={analyticsReport}
+        recentCheckIns={recentCheckIns || []}
       />
     </div>
   );

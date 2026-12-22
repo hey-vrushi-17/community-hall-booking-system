@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth/admin-auth';
 import { rejectBookingAmendment } from '@/lib/services/amendment-store';
+import { getBookingById } from '@/lib/services/booking-store';
+import { notifyCustomerBookingChangedByAdmin } from '@/lib/services/in-app-notification-service';
 import { rethrowNextControlFlowError } from '@/lib/supabase/config';
 
 export async function POST(
@@ -35,6 +37,17 @@ export async function POST(
         { error: result.error || 'Unable to decline booking amendment.' },
         { status: result.statusCode || 400 }
       );
+    }
+
+    if (result.amendment) {
+      const booking = await getBookingById(result.amendment.bookingId);
+      if (booking) {
+        await notifyCustomerBookingChangedByAdmin(
+          booking,
+          `amendment-rejected-${result.amendment.id}`,
+          `Reschedule/amendment request (${result.amendment.amendmentReference}) was declined. ${decisionNotes}`
+        ).catch(() => undefined);
+      }
     }
 
     return NextResponse.json({

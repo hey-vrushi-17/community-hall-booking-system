@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getAdminSession } from '@/lib/auth/admin-auth';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { rethrowNextControlFlowError } from '@/lib/supabase/config';
 import {
   getSettingsAuditHistory,
@@ -33,7 +33,7 @@ const settingsSchema = z
 
 export async function GET() {
   try {
-    const session = await getAdminSession();
+    const session = await requireAdminOnly();
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
     }
@@ -52,7 +52,7 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
-    const session = await getAdminSession();
+    const session = await requireAdminOnly();
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json({ error: 'Unauthorized.' }, { status: 403 });
     }

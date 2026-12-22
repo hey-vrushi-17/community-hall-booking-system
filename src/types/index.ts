@@ -1,6 +1,50 @@
 export type Role = 'CITIZEN' | 'STAFF' | 'ADMIN';
 
+export interface StaffHallAssignment {
+  id: string;
+  staffUserId: string;
+  staffEmail: string;
+  hallId: string;
+  hallName?: string;
+  assignedByEmail?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface StaffMemberSummary {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  assignedHallIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type BookingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export type CancellationRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface BookingCancellationRequest {
+  id: string;
+  requestReference: string;
+  bookingId: string;
+  bookingReference: string;
+  hallId: string;
+  hallName: string;
+  userId?: string | null;
+  requesterName: string;
+  requesterEmail: string;
+  status: CancellationRequestStatus;
+  reason: string;
+  withinCancellationWindow: boolean;
+  cancellationWindowHours: number;
+  decisionNotes?: string | null;
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type MaintenanceStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
@@ -82,6 +126,7 @@ export interface WaitlistEntry {
   requesterName: string;
   requesterEmail: string;
   requesterPhone: string;
+  expectedAttendees?: number | null;
   bookingDate: string;
   startTime: string;
   endTime: string;
@@ -481,6 +526,8 @@ export interface BookingCheckInRecord {
   status: CheckInStatus;
   checkedInAt?: string | null;
   checkedInBy?: string | null;
+  checkedOutAt?: string | null;
+  checkedOutBy?: string | null;
   checkInNotes?: string | null;
   verifiedVia?: 'REFERENCE' | 'QR_CODE' | 'LIST';
   hallInspected: boolean;

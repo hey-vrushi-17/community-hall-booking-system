@@ -129,6 +129,11 @@ Booking notifications (customer request received, administrator new-request noti
 
 ---
 
+- **Hall Assistant (Optional OpenAI Integration)**: See below.
+- **Smart Waitlist (`/halls/[slug]`, `/my-requests`, `/admin/waitlist`)**: Signed-in customers can join a waitlist for unavailable slots with preferred hall, date, time, and expected attendance (duplicate active entries prevented by a partial unique index and RLS). When a slot opens, the next eligible user receives an email and in-app notification with a timed claim window; claiming requires a fresh availability check and submits a `PENDING` booking request (never auto-confirmed).
+
+---
+
 ## Hall Assistant (Optional OpenAI Integration)
 
 The floating **Hall Assistant** (`/api/assistant`) connects to Supabase via controlled server-side tools (`search_halls`, `check_availability`, `get_my_bookings`) with Zod input validation and sliding-window rate limiting (`20` requests/minute).

@@ -11,6 +11,7 @@ export interface AdminUser {
   email: string;
   name: string;
   role: Role;
+  assignedHallIds?: string[];
 }
 
 export interface AdminSessionResult {
@@ -104,10 +105,12 @@ export function verifyAdminSessionToken(token: string): AdminUser | null {
       return null;
     }
 
-    if (parsed.role === 'ADMIN') {
+    if (parsed.role === 'ADMIN' || parsed.role === 'STAFF') {
       return {
         email: parsed.email || 'admin@civic.example',
-        name: parsed.name || 'Facilities Administrator',
+        name:
+          parsed.name ||
+          (parsed.role === 'ADMIN' ? 'Facilities Administrator' : 'Hall Staff'),
         role: parsed.role,
       };
     }
@@ -140,14 +143,28 @@ export async function getAdminSession(): Promise<AdminSessionResult> {
             .eq('id', user.id)
             .maybeSingle();
 
-          if (profile && profile.role === 'ADMIN') {
+          if (profile && (profile.role === 'ADMIN' || profile.role === 'STAFF')) {
+            let assignedHallIds: string[] | undefined = undefined;
+            if (profile.role === 'STAFF') {
+              const { data: assignments } = await supabase
+                .from('staff_hall_assignments')
+                .select('hall_id')
+                .eq('staff_user_id', user.id);
+              assignedHallIds = Array.isArray(assignments)
+                ? assignments.map((row: { hall_id: string }) => row.hall_id)
+                : [];
+            }
+
             return {
               isAuthenticated: true,
               user: {
                 id: user.id,
-                email: user.email || 'admin@civic.example',
-                name: profile.full_name || 'Facilities Administrator',
+                email: user.email || 'staff@civic.example',
+                name:
+                  profile.full_name ||
+                  (profile.role === 'ADMIN' ? 'Facilities Administrator' : 'Hall Staff'),
                 role: profile.role as Role,
+                assignedHallIds,
               },
             };
           }
@@ -186,4 +203,29 @@ export async function getAdminSession(): Promise<AdminSessionResult> {
     user: null,
   };
 }
+
+/**
+ * Requires an authenticated Administrator (excludes STAFF and CITIZEN).
+ */
+export async function requireAdminOnly(): Promise<AdminSessionResult> {
+  const session = await getAdminSession();
+  if (!session.isAuthenticated || !session.user || session.user.role !== 'ADMIN') {
+    return { isAuthenticated: false, user: null };
+  }
+  return session;
+}
+
+/**
+ * Checks whether an authenticated Admin/Staff user may access a specific hall.
+ * Administrators have access to all halls; Hall Staff only to assigned halls.
+ */
+export function canAccessHall(user: AdminUser | null | undefined, hallId: string): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (user.role === 'STAFF') {
+    return Array.isArray(user.assignedHallIds) && user.assignedHallIds.includes(hallId);
+  }
+  return false;
+}
+
 

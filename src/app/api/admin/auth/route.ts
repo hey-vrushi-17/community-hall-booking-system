@@ -122,10 +122,10 @@ export async function POST(request: NextRequest) {
             .eq('id', data.user.id)
             .maybeSingle();
 
-          if (!profile || profile.role !== 'ADMIN') {
+          if (!profile || (profile.role !== 'ADMIN' && profile.role !== 'STAFF')) {
             await supabase.auth.signOut();
             return NextResponse.json(
-              { error: 'Access denied: Only Administrator accounts can sign in to this portal.' },
+              { error: 'Access denied: Only Administrator or Hall Staff accounts can sign in to this portal.' },
               { status: 403 }
             );
           }

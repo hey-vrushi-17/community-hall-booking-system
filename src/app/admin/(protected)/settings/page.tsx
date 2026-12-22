@@ -1,5 +1,7 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { Settings } from 'lucide-react';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getSettingsAuditHistory, getSystemSettings } from '@/lib/services/settings-store';
 import { SettingsManagementClient } from '@/components/admin/settings-management-client';
 
@@ -11,6 +13,10 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminSettingsPage() {
+  const session = await requireAdminOnly();
+  if (!session.isAuthenticated || !session.user) {
+    redirect('/admin/calendar');
+  }
   const [initialSettings, initialHistory] = await Promise.all([
     getSystemSettings(),
     getSettingsAuditHistory(),

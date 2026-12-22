@@ -26,7 +26,15 @@ import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-ban
 import { VenueAccessCard } from '@/components/halls/venue-access-card';
 import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
 import { BookingPassCard } from '@/components/halls/booking-pass-card';
-import { Booking, BookingPaymentRecord, DamageReport, Hall, WaitlistEntry } from '@/types';
+import {
+  Booking,
+  BookingAmendment,
+  BookingCancellationRequest,
+  BookingPaymentRecord,
+  DamageReport,
+  Hall,
+  WaitlistEntry,
+} from '@/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert } from '@/components/ui/alert';
@@ -88,6 +96,12 @@ export function MyRequestsClient() {
   const [modError, setModError] = React.useState<string | null>(null);
   const [actionBanner, setActionBanner] = React.useState<string | null>(null);
   const [amendTarget, setAmendTarget] = React.useState<Booking | null>(null);
+  const [cancellationRequests, setCancellationRequests] = React.useState<
+    BookingCancellationRequest[]
+  >([]);
+  const [cancellationWindowHours, setCancellationWindowHours] = React.useState<number>(48);
+  const [amendments, setAmendments] = React.useState<BookingAmendment[]>([]);
+  const [nowMs, setNowMs] = React.useState<number>(0);
   const [showWelcome, setShowWelcome] = React.useState(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('welcome') === '1';
@@ -125,18 +139,27 @@ export function MyRequestsClient() {
 
     setCurrentUser({ id: user.id, email: user.email || '' });
 
-    const [{ data: profileRow }, { data: bookingRows, error: bookingError }, favRes, dmgRes, waitlistRes] =
-      await Promise.all([
-        supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
-        supabase
-          .from('bookings')
-          .select('*, halls(name)')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false }),
-        fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
-        fetch('/api/damage-reports', { cache: 'no-store' }).catch(() => null),
-        fetch('/api/waitlist?userOnly=true', { cache: 'no-store' }).catch(() => null),
-      ]);
+    const [
+      { data: profileRow },
+      { data: bookingRows, error: bookingError },
+      favRes,
+      dmgRes,
+      waitlistRes,
+      cancelReqRes,
+      amendRes,
+    ] = await Promise.all([
+      supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
+      supabase
+        .from('bookings')
+        .select('*, halls(name)')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false }),
+      fetch('/api/favorites', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/damage-reports', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/waitlist?userOnly=true', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/bookings/cancellations', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/bookings/amendments', { cache: 'no-store' }).catch(() => null),
+    ]);
 
     if (favRes && favRes.ok) {
       const favData = await favRes.json().catch(() => null);
@@ -156,6 +179,23 @@ export function MyRequestsClient() {
       const waitlistData = await waitlistRes.json().catch(() => null);
       if (waitlistData?.entries) {
         setWaitlistEntries(waitlistData.entries);
+      }
+    }
+
+    if (cancelReqRes && cancelReqRes.ok) {
+      const cancelData = await cancelReqRes.json().catch(() => null);
+      if (Array.isArray(cancelData?.requests)) {
+        setCancellationRequests(cancelData.requests);
+      }
+      if (typeof cancelData?.cancellationWindowHours === 'number') {
+        setCancellationWindowHours(cancelData.cancellationWindowHours);
+      }
+    }
+
+    if (amendRes && amendRes.ok) {
+      const amendData = await amendRes.json().catch(() => null);
+      if (Array.isArray(amendData?.amendments)) {
+        setAmendments(amendData.amendments);
       }
     }
 
@@ -202,6 +242,7 @@ export function MyRequestsClient() {
     async function loadInitialSession() {
       if (!client) return;
       try {
+        setNowMs(Date.now());
         await refreshUserAndBookings();
       } catch {
         if (active) setAuthError('Unable to verify session status.');
@@ -306,7 +347,7 @@ export function MyRequestsClient() {
         setAuthError(data.error || 'Unable to start payment session.');
         return;
       }
-      window.location.href = data.checkoutUrl;
+      window.location.assign(data.checkoutUrl);
     } catch {
       setAuthError('Network error while starting payment.');
     } finally {
@@ -344,6 +385,30 @@ export function MyRequestsClient() {
     setModSubmitting(true);
     setModError(null);
     try {
+      if (modTarget.type === 'CANCELLATION') {
+        const res = await fetch('/api/bookings/cancellations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookingId: modTarget.booking.id,
+            reason: modReason,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setModError(data.error || 'Unable to submit cancellation request.');
+          return;
+        }
+        if (data.request) {
+          setCancellationRequests((prev) => [data.request, ...prev]);
+        }
+        setActionBanner(data.message);
+        setModTarget(null);
+        setModReason('');
+        setModChanges('');
+        return;
+      }
+
       const res = await fetch('/api/bookings/visitor-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -352,7 +417,7 @@ export function MyRequestsClient() {
           requesterEmail: modTarget.booking.requesterEmail || currentUser.email,
           requestType: modTarget.type,
           reason: modReason,
-          requestedChanges: modTarget.type === 'CHANGE' ? modChanges : undefined,
+          requestedChanges: modChanges,
         }),
       });
       const data = await res.json();
@@ -797,7 +862,7 @@ export function MyRequestsClient() {
                   )}
                   {(r.status !== 'NO_DAMAGE' || r.repairCost > 0) &&
                     r.disputeStatus !== 'OPEN' &&
-                    (!r.disputeDeadline || Date.now() <= new Date(r.disputeDeadline).getTime()) && (
+                    (!r.disputeDeadline || (nowMs > 0 && nowMs <= new Date(r.disputeDeadline).getTime())) && (
                       <div className="pt-1">
                         <Button
                           type="button"
@@ -880,7 +945,7 @@ export function MyRequestsClient() {
                           Track &amp; History
                         </Button>
                       </Link>
-                      {b.status === 'APPROVED' && new Date(b.endTime).getTime() <= Date.now() && (
+                      {b.status === 'APPROVED' && nowMs > 0 && new Date(b.endTime).getTime() <= nowMs && (
                         <Link href={`/feedback?ref=${encodeURIComponent(b.referenceNumber)}`}>
                           <Button
                             variant="outline"
@@ -899,7 +964,7 @@ export function MyRequestsClient() {
                           className="text-xs gap-1 text-[#1A3B2B] border-[#1A3B2B]/40 hover:bg-[#EBF3EE]"
                         >
                           <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>Amend Booking</span>
+                          <span>Reschedule / Amend</span>
                         </Button>
                       )}
                       {b.status === 'PENDING' && (
@@ -978,6 +1043,78 @@ export function MyRequestsClient() {
                     {STATUS_NOTICES[lang][b.status].headline}
                     {b.decisionNotes ? ` — ${b.decisionNotes}` : ''}
                   </div>
+
+                  {(() => {
+                    const cancelReqs = cancellationRequests.filter((r) => r.bookingId === b.id);
+                    const bookingAmends = amendments.filter((a) => a.bookingId === b.id);
+                    if (cancelReqs.length === 0 && bookingAmends.length === 0) return null;
+                    return (
+                      <div className="space-y-1.5">
+                        {cancelReqs.map((cr) => (
+                          <div
+                            key={cr.id}
+                            className="p-2.5 rounded bg-[#FEF6EE] border border-[#F1CEBF] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <span className="font-mono font-bold text-[#1C1917]">
+                                {cr.requestReference}
+                              </span>{' '}
+                              <span className="font-semibold text-[#C85A32]">
+                                Cancellation Request: {cr.status}
+                              </span>
+                              <span className="block text-[11px] text-[#615B52] mt-0.5">
+                                Reason: {cr.reason}
+                                {cr.decisionNotes ? ` • Decision: ${cr.decisionNotes}` : ''}
+                              </span>
+                            </div>
+                            <Badge
+                              variant={
+                                cr.status === 'APPROVED'
+                                  ? 'danger'
+                                  : cr.status === 'REJECTED'
+                                  ? 'warning'
+                                  : 'neutral'
+                              }
+                              className="text-[10px] shrink-0"
+                            >
+                              {cr.status}
+                            </Badge>
+                          </div>
+                        ))}
+                        {bookingAmends.map((am) => (
+                          <div
+                            key={am.id}
+                            className="p-2.5 rounded bg-[#EBF3EE] border border-[#CDE3D5] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <span className="font-mono font-bold text-[#1C1917]">
+                                {am.amendmentReference}
+                              </span>{' '}
+                              <span className="font-semibold text-[#1A3B2B]">
+                                Reschedule / Amendment: {am.status}
+                              </span>
+                              <span className="block text-[11px] text-[#615B52] mt-0.5">
+                                Requested: {am.requestedDate} ({am.requestedStartTime} – {am.requestedEndTime})
+                                {am.decisionNotes ? ` • Decision: ${am.decisionNotes}` : ''}
+                              </span>
+                            </div>
+                            <Badge
+                              variant={
+                                am.status === 'APPROVED'
+                                  ? 'success'
+                                  : am.status === 'REJECTED'
+                                  ? 'danger'
+                                  : 'warning'
+                              }
+                              className="text-[10px] shrink-0"
+                            >
+                              {am.status}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {(b.status === 'APPROVED' || b.status === 'PENDING') && (
                     <ClosureRebookingBanner
@@ -1211,8 +1348,8 @@ export function MyRequestsClient() {
               {modError && <Alert variant="error">{modError}</Alert>}
               <p className="text-[#615B52] leading-relaxed">
                 {modTarget.type === 'CHANGE'
-                  ? 'Change requests require at least 48 hours notice. Your original booking remains unchanged until staff review.'
-                  : 'Cancellation requests require at least 24 hours notice. Approved time slots remain reserved until staff confirm the cancellation.'}
+                  ? 'Change requests require advance notice. Your original booking remains unchanged until staff review.'
+                  : `Configured cancellation notice window is ${cancellationWindowHours} hours before event start. Approved time slots remain active until an administrator reviews and approves your cancellation.`}
               </p>
               {modTarget.type === 'CHANGE' && (
                 <div>

@@ -20,6 +20,8 @@ interface DatabaseCheckInRow {
   status: CheckInStatus;
   checked_in_at: string | null;
   checked_in_by: string | null;
+  checked_out_at?: string | null;
+  checked_out_by?: string | null;
   check_in_notes: string | null;
   verified_via: 'REFERENCE' | 'QR_CODE' | 'LIST' | null;
   hall_inspected: boolean;
@@ -44,6 +46,8 @@ function mapCheckInRow(row: DatabaseCheckInRow): BookingCheckInRecord {
     status: row.status,
     checkedInAt: row.checked_in_at,
     checkedInBy: row.checked_in_by,
+    checkedOutAt: row.checked_out_at ?? null,
+    checkedOutBy: row.checked_out_by ?? null,
     checkInNotes: row.check_in_notes,
     verifiedVia: row.verified_via || undefined,
     hallInspected: Boolean(row.hall_inspected),
@@ -90,13 +94,13 @@ export function parseBookingReferenceOrQr(rawInput: string): {
     }
   }
 
-  // 2. URL containing ?ref=... or /track/...
-  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('?ref=')) {
+  // 2. URL containing ?ref=..., ?q=..., or /track/...
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('?ref=') || trimmed.includes('?q=')) {
     try {
       const url = trimmed.startsWith('http')
         ? new URL(trimmed)
         : new URL(`https://local.invalid/${trimmed.replace(/^\/+/, '')}`);
-      const refParam = url.searchParams.get('ref');
+      const refParam = url.searchParams.get('ref') || url.searchParams.get('q');
       if (refParam) {
         return { referenceNumber: refParam.trim().toUpperCase(), detectedVia: 'QR_CODE' };
       }
@@ -174,6 +178,8 @@ function buildDefaultCheckInRecord(booking: Booking): BookingCheckInRecord {
     status: 'NOT_CHECKED_IN',
     checkedInAt: null,
     checkedInBy: null,
+    checkedOutAt: null,
+    checkedOutBy: null,
     checkInNotes: null,
     hallInspected: false,
     inspectedAt: null,
@@ -193,47 +199,68 @@ async function persistCheckInRecord(
   if (isSupabaseConfigured()) {
     const adminClient = createAdminClient();
     if (adminClient) {
-      const { data, error } = await adminClient
+      const basePayload = {
+        booking_id: record.bookingId,
+        reference_number: record.referenceNumber,
+        hall_id: record.hallId,
+        hall_name: record.hallName,
+        event_name: record.eventName,
+        requester_name: record.requesterName,
+        requester_email: record.requesterEmail,
+        start_time: record.startTime,
+        end_time: record.endTime,
+        status: record.status,
+        checked_in_at: record.checkedInAt || null,
+        checked_in_by: record.checkedInBy || null,
+        check_in_notes: record.checkInNotes || null,
+        verified_via: record.verifiedVia || null,
+        hall_inspected: record.hallInspected,
+        inspected_at: record.inspectedAt || null,
+        inspected_by: record.inspectedBy || null,
+        inspection_summary: record.inspectionSummary || null,
+        follow_up_tasks: record.followUpTasks,
+        updated_at: record.updatedAt,
+      };
+
+      let { data, error } = await adminClient
         .from('booking_checkins')
         .upsert(
           {
-            booking_id: record.bookingId,
-            reference_number: record.referenceNumber,
-            hall_id: record.hallId,
-            hall_name: record.hallName,
-            event_name: record.eventName,
-            requester_name: record.requesterName,
-            requester_email: record.requesterEmail,
-            start_time: record.startTime,
-            end_time: record.endTime,
-            status: record.status,
-            checked_in_at: record.checkedInAt || null,
-            checked_in_by: record.checkedInBy || null,
-            check_in_notes: record.checkInNotes || null,
-            verified_via: record.verifiedVia || null,
-            hall_inspected: record.hallInspected,
-            inspected_at: record.inspectedAt || null,
-            inspected_by: record.inspectedBy || null,
-            inspection_summary: record.inspectionSummary || null,
-            follow_up_tasks: record.followUpTasks,
-            updated_at: record.updatedAt,
+            ...basePayload,
+            checked_out_at: record.checkedOutAt || null,
+            checked_out_by: record.checkedOutBy || null,
           },
           { onConflict: 'booking_id' }
         )
         .select('*')
         .single();
 
+      if (error && (error.message?.includes('checked_out_') || error.code === '42703')) {
+        const retry = await adminClient
+          .from('booking_checkins')
+          .upsert(basePayload, { onConflict: 'booking_id' })
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (!error && data) {
         const mapped = mapCheckInRow(data as unknown as DatabaseCheckInRow);
+        const merged: BookingCheckInRecord = {
+          ...mapped,
+          checkedOutAt: mapped.checkedOutAt ?? record.checkedOutAt ?? null,
+          checkedOutBy: mapped.checkedOutBy ?? record.checkedOutBy ?? null,
+        };
         await bookingStore.recordAuditEvent({
           actorEmail: staffEmail,
           action: auditAction,
           entityType: 'CheckIn',
-          entityId: mapped.bookingId,
+          entityId: merged.bookingId,
           summary,
-          metadata: { checkInRecord: mapped },
+          metadata: { checkInRecord: merged },
         });
-        return mapped;
+        return merged;
       }
     }
   }
@@ -265,10 +292,74 @@ export async function listApprovedBookingsWithCheckIn(): Promise<
     .sort((a, b) => new Date(a.booking.startTime).getTime() - new Date(b.booking.startTime).getTime());
 }
 
+export interface CheckInWindowStatus {
+  canCheckIn: boolean;
+  reason: string | null;
+  windowStartIso: string;
+  windowEndIso: string;
+}
+
+function parseWindowMinutes(envVal: string | undefined, fallback: number): number {
+  const parsed = Number(envVal);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1440) return fallback;
+  return Math.floor(parsed);
+}
+
+export function getCheckInWindowStatus(
+  booking: Booking,
+  now: Date = new Date()
+): CheckInWindowStatus {
+  const earlyMinutes = parseWindowMinutes(process.env.CHECKIN_EARLY_MINUTES, 120);
+  const graceMinutes = parseWindowMinutes(process.env.CHECKIN_GRACE_MINUTES, 60);
+
+  const startMs = new Date(booking.startTime).getTime();
+  const endMs = new Date(booking.endTime).getTime();
+  const windowStart = new Date(startMs - earlyMinutes * 60_000);
+  const windowEnd = new Date(endMs + graceMinutes * 60_000);
+  const windowStartIso = windowStart.toISOString();
+  const windowEndIso = windowEnd.toISOString();
+
+  if (booking.status !== 'APPROVED') {
+    return {
+      canCheckIn: false,
+      reason: `Cannot check in: booking status is ${booking.status} (must be APPROVED).`,
+      windowStartIso,
+      windowEndIso,
+    };
+  }
+
+  const nowMs = now.getTime();
+  if (nowMs < windowStart.getTime()) {
+    return {
+      canCheckIn: false,
+      reason: `Check-in is not open yet. Window opens ${earlyMinutes} minutes before the event (${windowStart.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}).`,
+      windowStartIso,
+      windowEndIso,
+    };
+  }
+
+  if (nowMs > windowEnd.getTime()) {
+    return {
+      canCheckIn: false,
+      reason: `Check-in window closed ${graceMinutes} minutes after the scheduled event end time.`,
+      windowStartIso,
+      windowEndIso,
+    };
+  }
+
+  return {
+    canCheckIn: true,
+    reason: null,
+    windowStartIso,
+    windowEndIso,
+  };
+}
+
 export async function lookupBookingForCheckIn(rawQuery: string): Promise<{
   booking: Booking;
   checkIn: BookingCheckInRecord;
   detectedVia: 'REFERENCE' | 'QR_CODE';
+  windowStatus: CheckInWindowStatus;
 } | null> {
   const { referenceNumber, detectedVia } = parseBookingReferenceOrQr(rawQuery);
   if (!referenceNumber) return null;
@@ -279,7 +370,12 @@ export async function lookupBookingForCheckIn(rawQuery: string): Promise<{
   const map = await getAllCheckInRecordsMap();
   const checkIn = map.get(booking.id) || buildDefaultCheckInRecord(booking);
 
-  return { booking, checkIn, detectedVia };
+  return {
+    booking,
+    checkIn,
+    detectedVia,
+    windowStatus: getCheckInWindowStatus(booking),
+  };
 }
 
 export async function markBookingCheckedIn(params: {
@@ -298,13 +394,27 @@ export async function markBookingCheckedIn(params: {
 
   const map = await getAllCheckInRecordsMap();
   const existing = map.get(booking.id) || buildDefaultCheckInRecord(booking);
+
+  if (
+    existing.status === 'CHECKED_IN' ||
+    existing.status === 'COMPLETED' ||
+    Boolean(existing.checkedInAt)
+  ) {
+    throw new Error('Duplicate check-in prevented: this booking has already been checked in.');
+  }
+
+  const windowStatus = getCheckInWindowStatus(booking);
+  if (!windowStatus.canCheckIn) {
+    throw new Error(windowStatus.reason || 'Check-in is outside the permitted event time window.');
+  }
+
   const nowIso = new Date().toISOString();
 
   const updated: BookingCheckInRecord = {
     ...existing,
-    status: existing.status === 'COMPLETED' ? 'COMPLETED' : 'CHECKED_IN',
-    checkedInAt: existing.checkedInAt || nowIso,
-    checkedInBy: existing.checkedInBy || params.staffEmail,
+    status: 'CHECKED_IN',
+    checkedInAt: nowIso,
+    checkedInBy: params.staffEmail,
     checkInNotes: params.notes?.trim() || existing.checkInNotes || null,
     verifiedVia: params.verifiedVia,
     updatedAt: nowIso,
@@ -315,6 +425,52 @@ export async function markBookingCheckedIn(params: {
     'BOOKING_CHECKED_IN',
     params.staffEmail,
     `Verified and checked in ${booking.referenceNumber} (${booking.hallName || 'Hall'}) via ${params.verifiedVia}`
+  );
+}
+
+export async function checkOutBooking(params: {
+  referenceNumber: string;
+  staffEmail: string;
+  notes?: string;
+}): Promise<BookingCheckInRecord> {
+  const booking = await getBookingByReference(params.referenceNumber);
+  if (!booking) {
+    throw new Error('Booking reference not found.');
+  }
+
+  const map = await getAllCheckInRecordsMap();
+  const existing = map.get(booking.id) || buildDefaultCheckInRecord(booking);
+
+  if (!existing.checkedInAt && existing.status === 'NOT_CHECKED_IN') {
+    throw new Error('Cannot check out: this booking has not been checked in yet.');
+  }
+
+  if (existing.checkedOutAt) {
+    throw new Error('Duplicate check-out prevented: this booking has already been checked out.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const trimmedNote = params.notes?.trim();
+  const combinedNotes = trimmedNote
+    ? existing.checkInNotes
+      ? `${existing.checkInNotes}\n[Check-Out]: ${trimmedNote}`
+      : `[Check-Out]: ${trimmedNote}`
+    : existing.checkInNotes || null;
+
+  const updated: BookingCheckInRecord = {
+    ...existing,
+    status: 'COMPLETED',
+    checkedOutAt: nowIso,
+    checkedOutBy: params.staffEmail,
+    checkInNotes: combinedNotes,
+    updatedAt: nowIso,
+  };
+
+  return persistCheckInRecord(
+    updated,
+    'BOOKING_CHECKED_OUT',
+    params.staffEmail,
+    `Checked out booking ${booking.referenceNumber} (${booking.eventName}).`
   );
 }
 

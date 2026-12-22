@@ -25,6 +25,8 @@ import {
   LifeBuoy,
   Settings,
   ShieldCheck,
+  BellRing,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -53,6 +55,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       label: 'Request Queue',
       icon: Inbox,
       badge: pendingCount > 0 ? pendingCount : undefined,
+    },
+    {
+      href: '/admin/waitlist',
+      label: 'Waitlist',
+      icon: BellRing,
     },
     {
       href: '/admin/halls',
@@ -134,7 +141,17 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       label: 'Settings',
       icon: Settings,
     },
+    {
+      href: '/admin/staff',
+      label: 'Staff & Roles',
+      icon: Users,
+    },
   ];
+
+  const visibleNavLinks =
+    user.role === 'STAFF'
+      ? navLinks.filter((l) => l.href === '/admin/calendar' || l.href === '/admin/check-in')
+      : navLinks;
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -206,7 +223,7 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
         </div>
 
         <nav className="flex items-center gap-1 border-t border-[#E5DFD5] pt-1 overflow-x-auto" aria-label="Administrator Navigation">
-          {navLinks.map((link) => {
+          {visibleNavLinks.map((link) => {
             const isActive = link.exact
               ? pathname === link.href
               : pathname.startsWith(link.href);

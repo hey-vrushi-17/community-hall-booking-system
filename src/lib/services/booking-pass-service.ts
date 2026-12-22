@@ -13,6 +13,7 @@ export interface BookingPassQrPayload {
   venue: string;
   eventDate: string;
   approvedTime: string;
+  verificationUrl: string;
 }
 
 export interface BookingPassData {
@@ -51,12 +52,16 @@ export function buildBookingPassData(
     booking.endTime
   )} (${getTimezoneLabel()})`;
 
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/+$/, '');
+  const verificationUrl = `${baseUrl}/admin/check-in?q=${encodeURIComponent(booking.referenceNumber)}`;
+
   const qrPayload: BookingPassQrPayload = {
     type: 'CIVICSPACES_BOOKING_PASS',
     referenceNumber: booking.referenceNumber,
     venue,
     eventDate: eventDateIso,
     approvedTime,
+    verificationUrl,
   };
 
   return {

@@ -20,8 +20,9 @@ const joinWaitlistSchema = z.object({
   bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/),
   endTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/),
+  expectedAttendees: z.coerce.number().int().positive('Attendance must be greater than 0').optional(),
   requesterName: z.string().trim().min(2, 'Full name is required'),
-  requesterEmail: z.string().trim().email('Valid email address is required'),
+  requesterEmail: z.string().trim().email('Valid email address is required').optional(),
   requesterPhone: z.string().trim().optional().default(''),
 });
 
@@ -69,16 +70,47 @@ export async function POST(request: NextRequest) {
     }
 
     let userId: string | null = null;
+    let verifiedEmail: string | null = parsed.data.requesterEmail || null;
     if (isSupabaseConfigured()) {
       const supabase = await createClient();
       const { data: authData } = supabase
         ? await supabase.auth.getUser()
         : { data: { user: null } };
-      userId = authData?.user?.id || null;
+      if (!authData?.user?.id) {
+        return NextResponse.json(
+          { error: 'Please sign in or register before joining the waitlist.' },
+          { status: 401 }
+        );
+      }
+      userId = authData.user.id;
+      verifiedEmail = authData.user.email || verifiedEmail;
+    }
+
+    if (!verifiedEmail) {
+      return NextResponse.json({ error: 'Valid email address is required.' }, { status: 422 });
+    }
+
+    const hall = await getHallById(parsed.data.hallId);
+    if (
+      hall &&
+      typeof parsed.data.expectedAttendees === 'number' &&
+      parsed.data.expectedAttendees > hall.capacity
+    ) {
+      return NextResponse.json(
+        { error: `Expected attendance cannot exceed ${hall.name} capacity (${hall.capacity}).` },
+        { status: 422 }
+      );
     }
 
     const result = await joinWaitlist({
-      ...parsed.data,
+      hallId: parsed.data.hallId,
+      bookingDate: parsed.data.bookingDate,
+      startTime: parsed.data.startTime,
+      endTime: parsed.data.endTime,
+      expectedAttendees: parsed.data.expectedAttendees ?? null,
+      requesterName: parsed.data.requesterName,
+      requesterEmail: verifiedEmail,
+      requesterPhone: parsed.data.requesterPhone,
       userId,
     });
 

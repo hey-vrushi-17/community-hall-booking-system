@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminSession } from '@/lib/auth/admin-auth';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getAllHallsAdmin, createHall } from '@/lib/services/hall-service';
 import { HallAdminInputSchema } from '@/lib/validation/hall-schema';
 
 export async function GET() {
-  const session = await getAdminSession();
+  const session = await requireAdminOnly();
   if (!session.isAuthenticated || !session.user) {
     return NextResponse.json(
-      { error: 'Unauthorized: Administrator or Staff permissions required.' },
+      { error: 'Unauthorized: Administrator permissions required.' },
       { status: 403 }
     );
   }
@@ -18,10 +18,10 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getAdminSession();
+    const session = await requireAdminOnly();
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json(
-        { error: 'Unauthorized: Administrator or Staff permissions required.' },
+        { error: 'Unauthorized: Administrator permissions required.' },
         { status: 403 }
       );
     }

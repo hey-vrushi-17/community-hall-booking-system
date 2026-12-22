@@ -17,6 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { APP_TIMEZONE } from '@/lib/config/site-config';
 import { getAppTodayDateString, getTimezoneLabel } from '@/lib/utils/timezone';
+import { useSupabaseUser } from '@/lib/supabase/use-user';
+import Link from 'next/link';
 
 export interface AvailabilityHallOption {
   id: string;
@@ -98,10 +100,12 @@ export function AvailabilityChecker({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [reloadTick, setReloadTick] = React.useState(0);
 
+  const { user, isLoading: isAuthLoading, isConfigured: isSupabaseReady } = useSupabaseUser();
   const [waitlistSlot, setWaitlistSlot] = React.useState<{ startTime: string; endTime: string } | null>(null);
   const [waitlistName, setWaitlistName] = React.useState('');
   const [waitlistEmail, setWaitlistEmail] = React.useState('');
   const [waitlistPhone, setWaitlistPhone] = React.useState('');
+  const [waitlistAttendees, setWaitlistAttendees] = React.useState('50');
   const [waitlistSubmitting, setWaitlistSubmitting] = React.useState(false);
   const [waitlistError, setWaitlistError] = React.useState<string | null>(null);
   const [waitlistSuccess, setWaitlistSuccess] = React.useState<string | null>(null);
@@ -121,14 +125,24 @@ export function AvailabilityChecker({
     setWaitlistSlot(null);
   };
 
+  const effectiveWaitlistName = waitlistName.trim() || user?.profile.fullName || '';
+  const effectiveWaitlistEmail = user?.email || waitlistEmail.trim();
+  const effectiveWaitlistPhone = waitlistPhone.trim() || user?.profile.phone || '';
+
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!waitlistSlot) return;
     setWaitlistError(null);
     setWaitlistSuccess(null);
 
-    if (!waitlistName.trim() || !waitlistEmail.trim()) {
+    if (!effectiveWaitlistName || !effectiveWaitlistEmail) {
       setWaitlistError('Please enter your name and email address to join the waitlist.');
+      return;
+    }
+
+    const parsedAttendees = Number(waitlistAttendees);
+    if (!Number.isInteger(parsedAttendees) || parsedAttendees < 1) {
+      setWaitlistError('Please enter a valid positive expected attendance.');
       return;
     }
 
@@ -142,9 +156,10 @@ export function AvailabilityChecker({
           bookingDate: selectedDate,
           startTime: waitlistSlot.startTime,
           endTime: waitlistSlot.endTime,
-          requesterName: waitlistName.trim(),
-          requesterEmail: waitlistEmail.trim(),
-          requesterPhone: waitlistPhone.trim(),
+          expectedAttendees: parsedAttendees,
+          requesterName: effectiveWaitlistName,
+          requesterEmail: effectiveWaitlistEmail,
+          requesterPhone: effectiveWaitlistPhone,
         }),
       });
       const data = await res.json();
@@ -850,8 +865,26 @@ export function AvailabilityChecker({
             </Alert>
           )}
 
-          {!waitlistSuccess && (
-            <form onSubmit={handleJoinWaitlist} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          {!waitlistSuccess && isSupabaseReady && !isAuthLoading && !user && (
+            <div className="p-3.5 rounded-md bg-white border border-[#E5DFD5] text-xs text-[#615B52] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                Please sign in or register before joining the waitlist so we can link the request to your <strong>My Requests</strong> dashboard.
+              </span>
+              <Link
+                href={`/login?next=${encodeURIComponent(
+                  activeHall.slug ? `/halls/${activeHall.slug}` : '/halls'
+                )}`}
+                className="shrink-0"
+              >
+                <Button type="button" size="sm" variant="primary" className="text-xs">
+                  Sign In / Register
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          {!waitlistSuccess && (!isSupabaseReady || Boolean(user)) && (
+            <form onSubmit={handleJoinWaitlist} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
               <div>
                 <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
                   Full Name *
@@ -859,7 +892,7 @@ export function AvailabilityChecker({
                 <input
                   type="text"
                   required
-                  value={waitlistName}
+                  value={waitlistName || user?.profile.fullName || ''}
                   onChange={(e) => setWaitlistName(e.target.value)}
                   placeholder="Your name"
                   className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
@@ -872,9 +905,25 @@ export function AvailabilityChecker({
                 <input
                   type="email"
                   required
-                  value={waitlistEmail}
+                  readOnly={Boolean(user?.email)}
+                  value={user?.email || waitlistEmail}
                   onChange={(e) => setWaitlistEmail(e.target.value)}
                   placeholder="you@example.com"
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917] read-only:bg-[#F3EFE8]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                  Expected Attendance *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={activeHall.capacity || 2000}
+                  value={waitlistAttendees}
+                  onChange={(e) => setWaitlistAttendees(e.target.value)}
+                  placeholder="50"
                   className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
                 />
               </div>
@@ -884,13 +933,13 @@ export function AvailabilityChecker({
                 </label>
                 <input
                   type="tel"
-                  value={waitlistPhone}
+                  value={waitlistPhone || user?.profile.phone || ''}
                   onChange={(e) => setWaitlistPhone(e.target.value)}
                   placeholder="+91 98765 43210"
                   className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white text-xs text-[#1C1917]"
                 />
               </div>
-              <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-1">
+              <div className="sm:col-span-2 lg:col-span-4 flex items-center justify-end gap-2 pt-1">
                 <Button
                   type="button"
                   variant="ghost"

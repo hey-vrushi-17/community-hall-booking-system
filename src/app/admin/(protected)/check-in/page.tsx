@@ -1,6 +1,9 @@
 import { Metadata } from 'next';
+import { connection } from 'next/server';
 import { QrCode } from 'lucide-react';
+import { canAccessHall, getAdminSession } from '@/lib/auth/admin-auth';
 import { listApprovedBookingsWithCheckIn } from '@/lib/services/checkin-store';
+import { redactBookingCustomerContact } from '@/lib/services/staff-service';
 import { CheckInConsole } from '@/components/admin/check-in-console';
 
 export const metadata: Metadata = {
@@ -10,8 +13,25 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-export default async function AdminCheckInPage() {
-  const initialItems = await listApprovedBookingsWithCheckIn();
+export default async function AdminCheckInPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string }>;
+}) {
+  await connection();
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const initialQuery = resolvedParams?.q?.trim() || undefined;
+  const session = await getAdminSession();
+  const allItems = await listApprovedBookingsWithCheckIn();
+  const initialItems =
+    session.user?.role === 'STAFF'
+      ? allItems
+          .filter((item) => canAccessHall(session.user, item.booking.hallId))
+          .map((item) => ({
+            booking: redactBookingCustomerContact(item.booking),
+            checkIn: { ...item.checkIn, requesterEmail: 'Protected' },
+          }))
+      : allItems;
 
   return (
     <div className="space-y-6">
@@ -28,7 +48,7 @@ export default async function AdminCheckInPage() {
         </p>
       </div>
 
-      <CheckInConsole initialItems={initialItems} />
+      <CheckInConsole initialItems={initialItems} initialQuery={initialQuery} />
     </div>
   );
 }
