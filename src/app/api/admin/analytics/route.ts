@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminSession } from '@/lib/auth/admin-auth';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
+import { BookingStatus } from '@/types';
 import { bookingStore } from '@/lib/services/booking-store';
 import {
   generateAuthorizedBookingsCsv,
@@ -9,7 +10,7 @@ import { rethrowNextControlFlowError } from '@/lib/supabase/config';
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getAdminSession();
+    const session = await requireAdminOnly();
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json(
         { error: 'Unauthorized: Administrator permissions required.' },
@@ -21,10 +22,11 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('startDate') || undefined;
     const endDate = searchParams.get('endDate') || undefined;
     const hallId = searchParams.get('hallId') || undefined;
+    const status = (searchParams.get('status') as BookingStatus | 'ALL' | null) || undefined;
     const format = searchParams.get('format') || 'json';
 
     if (format === 'csv') {
-      const csv = await generateAuthorizedBookingsCsv({ startDate, endDate, hallId });
+      const csv = await generateAuthorizedBookingsCsv({ startDate, endDate, hallId, status });
       await bookingStore
         .recordAuditEvent({
           actorId: session.user.id || null,
@@ -46,7 +48,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const report = await getAdminAnalyticsReport({ startDate, endDate, hallId });
+    const report = await getAdminAnalyticsReport({ startDate, endDate, hallId, status });
     return NextResponse.json(report, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);

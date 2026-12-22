@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   BellRing,
   Users,
+  Package,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CivicLogo } from '@/components/ui/civic-logo';
@@ -65,6 +66,11 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
       href: '/admin/halls',
       label: 'Facility Halls',
       icon: Building,
+    },
+    {
+      href: '/admin/inventory',
+      label: 'Inventory',
+      icon: Package,
     },
     {
       href: '/admin/verification',

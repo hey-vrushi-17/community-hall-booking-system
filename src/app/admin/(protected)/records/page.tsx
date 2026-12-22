@@ -1,4 +1,6 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getAllBookings } from '@/lib/services/booking-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
 import { BookingRecordsClient } from '@/components/admin/booking-records-client';
@@ -11,6 +13,10 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminRecordsPage() {
+  const session = await requireAdminOnly();
+  if (!session.isAuthenticated || !session.user) {
+    redirect('/admin/calendar');
+  }
   const [bookings, halls] = await Promise.all([
     getAllBookings(),
     getAllHallsAdmin(true),

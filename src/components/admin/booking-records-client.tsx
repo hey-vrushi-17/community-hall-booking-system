@@ -347,7 +347,25 @@ export function BookingRecordsClient({
                       <Badge status={b.status} />
                     </td>
                     <td className="p-3.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <a
+                          href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=pdf`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D8CBB8] bg-[#FBF9F5] text-[#1C1917] hover:bg-[#EFECE6] text-xs font-semibold transition-colors"
+                          title="Download official PDF booking record"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>PDF</span>
+                        </a>
+                        <a
+                          href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=html`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D8CBB8] bg-white text-[#1C1917] hover:bg-[#FBF9F5] text-xs font-semibold transition-colors"
+                          title="Open printable booking record"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </a>
                         {b.status === 'APPROVED' && (
                           <>
                             <Button

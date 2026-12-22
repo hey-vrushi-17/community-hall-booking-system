@@ -14,6 +14,7 @@ export interface AdminAnalyticsFilters {
   startDate?: string;
   endDate?: string;
   hallId?: string;
+  status?: BookingStatus | 'ALL';
 }
 
 export interface MonthlyBookingCount {
@@ -47,11 +48,18 @@ export interface HallAnalyticsItem {
   utilizationRate: number;
 }
 
+export interface PeakBookingDayItem {
+  dayOfWeek: string;
+  count: number;
+  percentage: number;
+}
+
 export interface AdminAnalyticsReport {
   filters: {
     startDate: string;
     endDate: string;
     hallId: string;
+    status: BookingStatus | 'ALL';
     windowDays: number;
   };
   timezone: string;
@@ -65,9 +73,12 @@ export interface AdminAnalyticsReport {
     totalMaintenanceHours: number;
     totalAvailableOperatingHours: number;
     overallUtilizationRate: number;
+    cancellationRate: number;
+    estimatedRevenueInr: number;
   };
   monthlyCounts: MonthlyBookingCount[];
   statusDistribution: StatusDistributionItem[];
+  peakDays: PeakBookingDayItem[];
   mostBookedHalls: HallAnalyticsItem[];
   hallUtilization: HallAnalyticsItem[];
 }
@@ -159,6 +170,10 @@ export async function getAdminAnalyticsReport(
       : defaultEnd;
   const safeEndDate = endDate < startDate ? startDate : endDate;
   const hallId = rawFilters.hallId?.trim() || 'ALL';
+  const statusFilter: BookingStatus | 'ALL' =
+    rawFilters.status && ['APPROVED', 'PENDING', 'REJECTED', 'CANCELLED'].includes(rawFilters.status)
+      ? rawFilters.status
+      : 'ALL';
   const windowDays = countDaysInclusive(startDate, safeEndDate);
 
   const [allBookings, allMaintenance, allHalls] = await Promise.all([
@@ -167,12 +182,17 @@ export async function getAdminAnalyticsReport(
     getAllHallsAdmin(true),
   ]);
 
-  const { filteredBookings, filteredMaintenance, windowStartMs, windowEndMs } =
+  const { filteredBookings: rangeBookings, filteredMaintenance, windowStartMs, windowEndMs } =
     filterItemsInRange(allBookings, allMaintenance, {
       startDate,
       endDate: safeEndDate,
       hallId,
     });
+
+  const filteredBookings =
+    statusFilter === 'ALL'
+      ? rangeBookings
+      : rangeBookings.filter((b) => b.status === statusFilter);
 
   const scopedHalls =
     hallId === 'ALL' ? allHalls : allHalls.filter((h) => h.id === hallId);
@@ -282,11 +302,41 @@ export async function getAdminAnalyticsReport(
         )
       : 0;
 
+  const cancelledCount = filteredBookings.filter((b) => b.status === 'CANCELLED').length;
+  const cancellationRate =
+    totalBookings > 0 ? Math.round((cancelledCount / totalBookings) * 1000) / 10 : 0;
+
+  const hallRateMap = new Map(allHalls.map((h) => [h.id, h.hourlyRate || 0]));
+  let estimatedRevenueInr = 0;
+  for (const hItem of hallUtilization) {
+    const rate = hallRateMap.get(hItem.hallId) || 0;
+    if (rate > 0) {
+      estimatedRevenueInr += Math.round(hItem.bookedHours * rate);
+    }
+  }
+
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayCounts = new Map<string, number>();
+  for (const b of filteredBookings) {
+    const dtStr = getDatePartInAppTz(b.startTime);
+    const dayIdx = new Date(`${dtStr}T12:00:00Z`).getUTCDay();
+    const label = dayNames[dayIdx] || 'Unknown';
+    dayCounts.set(label, (dayCounts.get(label) || 0) + 1);
+  }
+  const peakDays: PeakBookingDayItem[] = dayNames
+    .map((dayOfWeek) => {
+      const count = dayCounts.get(dayOfWeek) || 0;
+      const percentage = totalBookings > 0 ? Math.round((count / totalBookings) * 1000) / 10 : 0;
+      return { dayOfWeek, count, percentage };
+    })
+    .sort((a, b) => b.count - a.count);
+
   return {
     filters: {
       startDate,
       endDate: safeEndDate,
       hallId,
+      status: statusFilter,
       windowDays,
     },
     timezone: getTimezoneLabel(),
@@ -300,9 +350,12 @@ export async function getAdminAnalyticsReport(
       totalMaintenanceHours,
       totalAvailableOperatingHours,
       overallUtilizationRate,
+      cancellationRate,
+      estimatedRevenueInr,
     },
     monthlyCounts,
     statusDistribution,
+    peakDays,
     mostBookedHalls,
     hallUtilization: [...hallUtilization].sort((a, b) => b.utilizationRate - a.utilizationRate),
   };
@@ -337,11 +390,20 @@ export async function generateAuthorizedBookingsCsv(
     bookingStore.getAllMaintenance(),
   ]);
 
-  const { filteredBookings } = filterItemsInRange(allBookings, allMaintenance, {
+  const { filteredBookings: rangeBookings } = filterItemsInRange(allBookings, allMaintenance, {
     startDate,
     endDate: safeEndDate,
     hallId,
   });
+
+  const statusFilter: BookingStatus | 'ALL' =
+    rawFilters.status && ['APPROVED', 'PENDING', 'REJECTED', 'CANCELLED'].includes(rawFilters.status)
+      ? rawFilters.status
+      : 'ALL';
+  const filteredBookings =
+    statusFilter === 'ALL'
+      ? rangeBookings
+      : rangeBookings.filter((b) => b.status === statusFilter);
 
   const headers = [
     'Reference Number',

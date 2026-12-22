@@ -12,8 +12,18 @@ import {
   Clock,
   Calendar,
   History,
+  BellRing,
+  Package,
+  QrCode,
 } from 'lucide-react';
-import { AdminDashboardSummary, AuditEvent, BookingCheckInRecord, Hall } from '@/types';
+import {
+  AdminDashboardSummary,
+  AuditEvent,
+  Booking,
+  BookingCheckInRecord,
+  Hall,
+  HallInventoryItem,
+} from '@/types';
 import type { AdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
 import { AdminAnalyticsSection } from '@/components/admin/admin-analytics-section';
 import { Button } from '@/components/ui/button';
@@ -25,6 +35,11 @@ interface AdminDashboardClientProps {
   recentAuditEvents: AuditEvent[];
   initialAnalyticsReport?: AdminAnalyticsReport;
   recentCheckIns?: BookingCheckInRecord[];
+  todaysSchedule?: Booking[];
+  upcomingEventsCount?: number;
+  todaysCheckInsCount?: number;
+  waitlistSummary?: { waitingCount: number; notifiedCount: number };
+  inventoryIssues?: HallInventoryItem[];
 }
 
 export function AdminDashboardClient({
@@ -33,13 +48,18 @@ export function AdminDashboardClient({
   recentAuditEvents,
   initialAnalyticsReport,
   recentCheckIns = [],
+  todaysSchedule = [],
+  upcomingEventsCount,
+  todaysCheckInsCount = 0,
+  waitlistSummary = { waitingCount: 0, notifiedCount: 0 },
+  inventoryIssues = [],
 }: AdminDashboardClientProps) {
   const tzLabel = getTimezoneLabel();
 
   return (
     <div className="space-y-8">
       {/* 1. KPI Metric Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#8A8275] uppercase tracking-wider">
@@ -74,9 +94,9 @@ export function AdminDashboardClient({
           </div>
           <div>
             <span className="text-3xl font-extrabold text-[#1A3B2B] block">
-              {summary.approvedCount}
+              {upcomingEventsCount ?? summary.approvedCount}
             </span>
-            <span className="text-xs text-[#615B52]">Scheduled &amp; approved</span>
+            <span className="text-xs text-[#615B52]">Upcoming approved events</span>
           </div>
           <Link href="/admin/records">
             <Button variant="outline" size="sm" className="w-full text-xs gap-1.5 mt-1">
@@ -130,6 +150,106 @@ export function AdminDashboardClient({
               <ArrowRight className="w-3.5 h-3.5" />
             </Button>
           </Link>
+        </div>
+
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#8A8275] uppercase tracking-wider">
+              Today&apos;s Check-Ins
+            </span>
+            <div className="w-8 h-8 rounded-full bg-[#EBF3EE] text-[#1A3B2B] flex items-center justify-center font-bold">
+              <QrCode className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <span className="text-3xl font-extrabold text-[#1A3B2B] block">
+              {todaysCheckInsCount}
+            </span>
+            <span className="text-xs text-[#615B52]">Checked in today</span>
+          </div>
+          <Link href="/admin/check-in">
+            <Button variant="outline" size="sm" className="w-full text-xs gap-1.5 mt-1">
+              <span>Open Check-In</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Operational Tools Strip: Today's Schedule, Waitlist Summary & Inventory Issues */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-2.5">
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-[#1A3B2B]" />
+              Today&apos;s Schedule ({todaysSchedule.length})
+            </h3>
+            <Link href="/admin/calendar" className="text-xs text-[#1A3B2B] font-semibold hover:underline">
+              Calendar
+            </Link>
+          </div>
+          {todaysSchedule.length === 0 ? (
+            <p className="py-4 text-xs text-[#615B52] text-center">No approved events scheduled for today.</p>
+          ) : (
+            <div className="space-y-2">
+              {todaysSchedule.slice(0, 5).map((b) => (
+                <div key={b.id} className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] text-xs">
+                  <span className="font-bold text-[#1C1917] block truncate">{b.eventName}</span>
+                  <span className="text-[11px] text-[#615B52]">
+                    {b.hallName} &bull; {formatTimeInAppTz(b.startTime)} – {formatTimeInAppTz(b.endTime)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-2.5">
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+              <BellRing className="w-4 h-4 text-[#C85A32]" />
+              Waitlist Summary
+            </h3>
+            <Link href="/admin/waitlist" className="text-xs text-[#1A3B2B] font-semibold hover:underline">
+              Manage Waitlist
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="p-3 rounded bg-[#FBF9F5] border border-[#E5DFD5]">
+              <span className="text-[11px] text-[#615B52] block">Waiting</span>
+              <span className="text-2xl font-extrabold text-[#1C1917]">{waitlistSummary.waitingCount}</span>
+            </div>
+            <div className="p-3 rounded bg-[#FEF6EE] border border-[#F9DBAF]">
+              <span className="text-[11px] text-[#B54708] block">Notified (Active)</span>
+              <span className="text-2xl font-extrabold text-[#C85A32]">{waitlistSummary.notifiedCount}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] shadow-xs space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-2.5">
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+              <Package className="w-4 h-4 text-[#B42318]" />
+              Inventory Issues ({inventoryIssues.length})
+            </h3>
+            <Link href="/admin/inventory" className="text-xs text-[#1A3B2B] font-semibold hover:underline">
+              Open Inventory
+            </Link>
+          </div>
+          {inventoryIssues.length === 0 ? (
+            <p className="py-4 text-xs text-[#615B52] text-center">No damaged, missing, or repair-flagged equipment.</p>
+          ) : (
+            <div className="space-y-2">
+              {inventoryIssues.slice(0, 4).map((item) => (
+                <div key={item.id} className="p-2.5 rounded bg-[#FEF3F2] border border-[#FECDCA] text-xs">
+                  <span className="font-bold text-[#1C1917] block truncate">{item.itemName}</span>
+                  <span className="text-[11px] text-[#B42318]">
+                    {item.hallName} &bull; {item.damagedQuantity} dmg, {item.missingQuantity} miss ({item.condition})
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

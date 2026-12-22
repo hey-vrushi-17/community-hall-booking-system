@@ -22,6 +22,7 @@ import { Booking } from '@/types';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { COMPLIANCE_VERSIONS, calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { calculateSetupAndEquipmentCharges } from '@/lib/config/equipment-catalog';
+import { validateEquipmentAllocationForHall } from '@/lib/services/inventory-store';
 import {
   sendAdminNewBookingNoticeEmail,
   sendBookingReceiptEmail,
@@ -99,6 +100,16 @@ export async function POST(request: NextRequest) {
         { error: setupCharges.invalidItems[0], invalidItems: setupCharges.invalidItems },
         { status: 422 }
       );
+    }
+
+    if (hall && data.equipmentRequests && data.equipmentRequests.length > 0) {
+      const invCheck = await validateEquipmentAllocationForHall(hall.id, data.equipmentRequests);
+      if (!invCheck.valid) {
+        return NextResponse.json(
+          { error: invCheck.error || 'Requested equipment is unavailable in this hall.' },
+          { status: 422 }
+        );
+      }
     }
 
     const serverFeeSummary = hall

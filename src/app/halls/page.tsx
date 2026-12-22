@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { AccessibilityNeedKey } from '@/types';
 import { getAllHallsSafe, getAllAmenities, getAllNeighborhoods } from '@/lib/services/hall-service';
 import { HallFilterView } from '@/components/halls/hall-filter-view';
+import { HallRecommender } from '@/components/halls/hall-recommender';
 import { Landmark, AlertTriangle } from 'lucide-react';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
 
@@ -67,7 +68,12 @@ async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
   }
 
   return (
-    <HallFilterView
+    <div className="space-y-6">
+      <HallRecommender
+        availableAmenities={amenities}
+        availableNeighborhoods={neighborhoods}
+      />
+      <HallFilterView
       initialHalls={halls}
       availableAmenities={amenities}
       availableNeighborhoods={neighborhoods}
@@ -97,6 +103,7 @@ async function HallsDirectoryContent({ searchParams }: HallsPageProps) {
       }
       initialSort={sort}
     />
+    </div>
   );
 }
 

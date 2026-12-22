@@ -3,6 +3,7 @@ import {
   getDaySchedule,
 } from '@/lib/services/availability-service';
 import { DatabaseSetupError, getAllHalls } from '@/lib/services/hall-service';
+import { recommendHalls } from '@/lib/services/hall-recommendation-service';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import {
@@ -67,6 +68,49 @@ export async function executeSearchHallsTool(params: {
   return {
     totalMatches: halls.length,
     halls: halls.slice(0, 6).map(toPublicHallSummary),
+  };
+}
+
+export async function executeRecommendHallsTool(params: {
+  expectedAttendance?: number;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  requiredAmenities?: string[];
+  preferredLocation?: string;
+  budgetInr?: number;
+}): Promise<{
+  halls: AssistantHallCard[];
+  missingPrompt: string | null;
+  totalMatching: number;
+}> {
+  const result = await recommendHalls({
+    ...params,
+    limit: 4,
+  });
+
+  const halls: AssistantHallCard[] = result.recommendations.map((rec) => ({
+    id: rec.hall.id,
+    slug: rec.hall.slug,
+    name: rec.hall.name,
+    capacity: rec.hall.capacity,
+    location: rec.hall.location,
+    neighborhood: rec.hall.neighborhood,
+    amenities: rec.hall.amenities,
+    detailsHref: rec.viewHallHref,
+    date: params.date,
+    startTime: params.startTime,
+    endTime: params.endTime,
+    recommendationScore: rec.score,
+    recommendationReasons: rec.reasons.slice(0, 3),
+    availabilityLabel: rec.availabilityLabel,
+    estimatedTotalInr: rec.estimatedCost?.totalAmount ?? null,
+  }));
+
+  return {
+    halls,
+    missingPrompt: result.missingPrompt,
+    totalMatching: result.totalMatching,
   };
 }
 

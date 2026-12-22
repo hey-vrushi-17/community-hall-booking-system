@@ -7,12 +7,13 @@ import {
   Filter,
   Info,
   PieChart,
+  Printer,
   RotateCcw,
   TrendingUp,
   Wrench,
 } from 'lucide-react';
 import type { AdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
-import { Hall } from '@/types';
+import { BookingStatus, Hall } from '@/types';
 import { Button } from '@/components/ui/button';
 
 interface AdminAnalyticsSectionProps {
@@ -35,10 +36,18 @@ export function AdminAnalyticsSection({
   const [startDate, setStartDate] = React.useState(initialReport.filters.startDate);
   const [endDate, setEndDate] = React.useState(initialReport.filters.endDate);
   const [hallId, setHallId] = React.useState(initialReport.filters.hallId);
+  const [status, setStatus] = React.useState<BookingStatus | 'ALL'>(
+    initialReport.filters.status || 'ALL'
+  );
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const applyFilters = async (nextStart: string, nextEnd: string, nextHall: string) => {
+  const applyFilters = async (
+    nextStart: string,
+    nextEnd: string,
+    nextHall: string,
+    nextStatus: BookingStatus | 'ALL'
+  ) => {
     setIsLoading(true);
     setError(null);
     try {
@@ -46,6 +55,7 @@ export function AdminAnalyticsSection({
         startDate: nextStart,
         endDate: nextEnd,
         hallId: nextHall,
+        status: nextStatus,
       });
       const res = await fetch(`/api/admin/analytics?${qs.toString()}`, {
         cache: 'no-store',
@@ -67,17 +77,19 @@ export function AdminAnalyticsSection({
     const s = initialReport.filters.startDate;
     const e = initialReport.filters.endDate;
     const h = 'ALL';
+    const st: BookingStatus | 'ALL' = 'ALL';
     setStartDate(s);
     setEndDate(e);
     setHallId(h);
-    void applyFilters(s, e, h);
+    setStatus(st);
+    void applyFilters(s, e, h, st);
   };
 
   const exportUrl = `/api/admin/analytics?format=csv&startDate=${encodeURIComponent(
     report.filters.startDate
   )}&endDate=${encodeURIComponent(report.filters.endDate)}&hallId=${encodeURIComponent(
     report.filters.hallId
-  )}`;
+  )}&status=${encodeURIComponent(report.filters.status || 'ALL')}`;
 
   const maxMonthlyTotal = Math.max(
     1,
@@ -88,8 +100,8 @@ export function AdminAnalyticsSection({
     <div className="space-y-6">
       {/* Filter Toolbar & CSV Export */}
       <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 print:hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             <div>
               <label
                 htmlFor="analytics-start-date"
@@ -141,6 +153,26 @@ export function AdminAnalyticsSection({
                 ))}
               </select>
             </div>
+            <div>
+              <label
+                htmlFor="analytics-status-filter"
+                className="block text-[11px] font-semibold text-[#4D4841] uppercase tracking-wider mb-1"
+              >
+                Booking Status
+              </label>
+              <select
+                id="analytics-status-filter"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as BookingStatus | 'ALL')}
+                className="w-full h-9 px-2.5 rounded-md border border-[#CDC5B7] bg-[#FAF8F4] text-xs text-[#1C1917]"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="APPROVED">Approved</option>
+                <option value="PENDING">Pending Review</option>
+                <option value="REJECTED">Declined</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -149,7 +181,7 @@ export function AdminAnalyticsSection({
               variant="primary"
               size="sm"
               isLoading={isLoading}
-              onClick={() => void applyFilters(startDate, endDate, hallId)}
+              onClick={() => void applyFilters(startDate, endDate, hallId, status)}
               className="gap-1.5 text-xs h-9"
             >
               <Filter className="w-3.5 h-3.5" />
@@ -172,6 +204,16 @@ export function AdminAnalyticsSection({
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export CSV</span>
             </a>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => window.print()}
+              className="gap-1.5 text-xs h-9"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Summary</span>
+            </Button>
           </div>
         </div>
 
@@ -180,13 +222,13 @@ export function AdminAnalyticsSection({
         )}
 
         {/* Filtered Window Summary + Metric Definitions */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#E5DFD5] text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-3 border-t border-[#E5DFD5] text-xs">
           <div className="p-2.5 rounded-lg bg-[#FAF8F4] border border-[#E5DFD5]">
             <span className="text-[11px] text-[#615B52] block">Filtered Bookings</span>
             <span className="text-lg font-bold text-[#1C1917]">{report.kpis.totalBookings}</span>
           </div>
           <div className="p-2.5 rounded-lg bg-[#FAF8F4] border border-[#E5DFD5]">
-            <span className="text-[11px] text-[#615B52] block">Booked Hours (Approved)</span>
+            <span className="text-[11px] text-[#615B52] block">Booked Hours</span>
             <span className="text-lg font-bold text-[#1A3B2B]">{report.kpis.totalBookedHours} hrs</span>
           </div>
           <div className="p-2.5 rounded-lg bg-[#FAF8F4] border border-[#E5DFD5]">
@@ -197,19 +239,61 @@ export function AdminAnalyticsSection({
             <span className="text-[11px] text-[#615B52] block">Window Utilization</span>
             <span className="text-lg font-bold text-[#18283E]">{report.kpis.overallUtilizationRate}%</span>
           </div>
+          <div className="p-2.5 rounded-lg bg-[#FAF8F4] border border-[#E5DFD5]">
+            <span className="text-[11px] text-[#615B52] block">Cancellation Rate</span>
+            <span className="text-lg font-bold text-[#B42318]">{report.kpis.cancellationRate}%</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#FAF8F4] border border-[#E5DFD5]">
+            <span className="text-[11px] text-[#615B52] block">Est. Revenue</span>
+            <span className="text-lg font-bold text-[#1A3B2B]">
+              ₹{report.kpis.estimatedRevenueInr.toLocaleString('en-IN')}
+            </span>
+          </div>
         </div>
 
         <p className="text-[11px] text-[#615B52] flex items-start gap-1.5 leading-relaxed">
           <Info className="w-3.5 h-3.5 text-[#1A3B2B] shrink-0 mt-0.5" aria-hidden="true" />
           <span>
             <strong>Metric Definitions:</strong> Utilization (%) ={' '}
-            <code>Approved Booked Hours ÷ Available Operating Hours</code> across the{' '}
-            {report.filters.windowDays}-day window ({report.filters.startDate} to{' '}
-            {report.filters.endDate}, {report.timezone}), where Available Operating Hours =
-            (Hall Daily Operating Hours × Window Days) − Scheduled/Completed Maintenance Hours.
+            <code>Approved Booked Hours ÷ Available Operating Hours</code>; Cancellation Rate (%) ={' '}
+            <code>Cancelled ÷ Total Filtered Bookings</code>; Est. Revenue ={' '}
+            <code>Sum(Approved Booked Hours × Hall Hourly Rate)</code> across {report.filters.startDate} to{' '}
+            {report.filters.endDate} ({report.timezone}).
           </span>
         </p>
       </div>
+
+      {/* Peak Booking Days Strip */}
+      {report.peakDays && report.peakDays.length > 0 && (
+        <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-2.5">
+            <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[#C85A32]" aria-hidden="true" />
+              <span>Peak Booking Days</span>
+            </h3>
+            <span className="text-[11px] text-[#615B52]">Share of filtered bookings by weekday</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+            {report.peakDays.map((day) => (
+              <div
+                key={day.dayOfWeek}
+                className="p-2.5 rounded-md bg-[#FAF8F4] border border-[#E5DFD5] space-y-1"
+              >
+                <span className="font-bold text-[#1C1917] block">{day.dayOfWeek}</span>
+                <span className="text-sm font-extrabold text-[#1A3B2B] block">
+                  {day.count} <span className="text-[11px] font-normal text-[#615B52]">({day.percentage}%)</span>
+                </span>
+                <div className="h-1.5 rounded-full bg-[#E5DFD5] overflow-hidden">
+                  <div
+                    className="h-full bg-[#1A3B2B]"
+                    style={{ width: `${Math.min(100, day.percentage)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Charts Row: Monthly Booking Counts + Booking Status Distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

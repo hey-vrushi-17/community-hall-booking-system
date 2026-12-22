@@ -2,9 +2,12 @@ import { Metadata } from 'next';
 import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import { requireAdminOnly } from '@/lib/auth/admin-auth';
-import { getAdminDashboardSummary, getAuditEvents } from '@/lib/services/booking-store';
+import { getAdminDashboardSummary, getAllBookings, getAuditEvents } from '@/lib/services/booking-store';
 import { getAdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
 import { listApprovedBookingsWithCheckIn } from '@/lib/services/checkin-store';
+import { getAllWaitlistEntries } from '@/lib/services/waitlist-store';
+import { listHallInventory } from '@/lib/services/inventory-store';
+import { getAppTodayDateString, getDatePartInAppTz } from '@/lib/utils/timezone';
 import { DatabaseSetupError, getAllHallsAdmin } from '@/lib/services/hall-service';
 import { AdminDashboardClient } from '@/components/admin/admin-dashboard-client';
 import { AlertTriangle } from 'lucide-react';
@@ -28,20 +31,56 @@ export default async function AdminDashboardPage() {
   let recentAudit = null;
   let analyticsReport = null;
   let recentCheckIns = null;
+  let todaysSchedule = null;
+  let upcomingEventsCount = 0;
+  let todaysCheckInsCount = 0;
+  let waitlistSummary = { waitingCount: 0, notifiedCount: 0 };
+  let inventoryIssues: Awaited<ReturnType<typeof listHallInventory>> = [];
   let dbError: string | null = null;
 
   try {
-    const [s, h, a, r, c] = await Promise.all([
+    const [s, h, a, r, c, approvedBookings, waitlistEntries, inventoryItems] = await Promise.all([
       getAdminDashboardSummary(),
       getAllHallsAdmin(true),
       getAuditEvents(),
       getAdminAnalyticsReport(),
       listApprovedBookingsWithCheckIn(),
+      getAllBookings('APPROVED'),
+      getAllWaitlistEntries().catch(() => []),
+      listHallInventory().catch(() => []),
     ]);
     summary = s;
     halls = h;
     recentAudit = a;
     analyticsReport = r;
+
+    const todayStr = getAppTodayDateString();
+    upcomingEventsCount = approvedBookings.filter(
+      (b) => getDatePartInAppTz(b.endTime) >= todayStr
+    ).length;
+    todaysSchedule = approvedBookings
+      .filter((b) => getDatePartInAppTz(b.startTime) === todayStr)
+      .sort((x, y) => new Date(x.startTime).getTime() - new Date(y.startTime).getTime());
+
+    todaysCheckInsCount = c.filter(
+      (item) => item.checkIn.checkedInAt && getDatePartInAppTz(item.checkIn.checkedInAt) === todayStr
+    ).length;
+
+    waitlistSummary = {
+      waitingCount: waitlistEntries.filter((w) => w.status === 'WAITING').length,
+      notifiedCount: waitlistEntries.filter((w) => w.status === 'NOTIFIED').length,
+    };
+
+    inventoryIssues = inventoryItems
+      .filter(
+        (item) =>
+          item.damagedQuantity > 0 ||
+          item.missingQuantity > 0 ||
+          item.condition === 'NEEDS_REPAIR' ||
+          item.condition === 'OUT_OF_SERVICE'
+      )
+      .slice(0, 6);
+
     recentCheckIns = c
       .map((item) => item.checkIn)
       .filter((rec) => rec.checkedInAt || rec.checkedOutAt || rec.status !== 'NOT_CHECKED_IN')
@@ -86,6 +125,11 @@ export default async function AdminDashboardPage() {
         recentAuditEvents={recentAudit.slice(0, 6)}
         initialAnalyticsReport={analyticsReport}
         recentCheckIns={recentCheckIns || []}
+        todaysSchedule={todaysSchedule || []}
+        upcomingEventsCount={upcomingEventsCount}
+        todaysCheckInsCount={todaysCheckInsCount}
+        waitlistSummary={waitlistSummary}
+        inventoryIssues={inventoryIssues}
       />
     </div>
   );

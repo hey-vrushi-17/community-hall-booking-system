@@ -3,6 +3,7 @@ import { getAppTodayDateString } from '@/lib/utils/timezone';
 import {
   executeCheckAvailabilityTool,
   executeMyBookingsTool,
+  executeRecommendHallsTool,
   executeSearchHallsTool,
 } from '@/lib/chat/assistant-server-tools';
 import type {
@@ -53,6 +54,30 @@ export function checkAssistantRateLimit(clientKey: string): {
 }
 
 const OPENAI_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'recommend_halls',
+      description:
+        'Recommend and score the best community halls using real Supabase availability, capacity fit, required amenities, preferred location, and budget. Ask for missing attendance/date/time when needed.',
+      parameters: {
+        type: 'object',
+        properties: {
+          expectedAttendance: { type: 'integer', description: 'Expected guest count.' },
+          date: { type: 'string', description: 'Preferred date in YYYY-MM-DD format.' },
+          startTime: { type: 'string', description: 'Preferred start time in HH:MM 24h format.' },
+          endTime: { type: 'string', description: 'Preferred end time in HH:MM 24h format.' },
+          requiredAmenities: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Required amenities such as Parking, Wheelchair, Stage, Air-Conditioned.',
+          },
+          preferredLocation: { type: 'string', description: 'Preferred city, district, or neighborhood.' },
+          budgetInr: { type: 'number', description: 'Maximum budget in INR.' },
+        },
+      },
+    },
+  },
   {
     type: 'function',
     function: {
@@ -213,7 +238,27 @@ export async function runOpenAIAssistantChat(params: {
 
       let toolOutput: unknown = { error: 'Unknown tool' };
 
-      if (call.function.name === 'search_halls') {
+      if (call.function.name === 'recommend_halls') {
+        const res = await executeRecommendHallsTool({
+          expectedAttendance:
+            typeof args.expectedAttendance === 'number' ? args.expectedAttendance : undefined,
+          date: typeof args.date === 'string' ? args.date : undefined,
+          startTime: typeof args.startTime === 'string' ? args.startTime : undefined,
+          endTime: typeof args.endTime === 'string' ? args.endTime : undefined,
+          requiredAmenities: Array.isArray(args.requiredAmenities)
+            ? args.requiredAmenities.filter((a): a is string => typeof a === 'string')
+            : undefined,
+          preferredLocation:
+            typeof args.preferredLocation === 'string' ? args.preferredLocation : undefined,
+          budgetInr: typeof args.budgetInr === 'number' ? args.budgetInr : undefined,
+        });
+        collectedHalls = res.halls;
+        if (res.halls[0]) {
+          nextContext = { selectedHall: res.halls[0], pendingIntent: null };
+        }
+        links = [{ label: 'Open Hall Recommender', href: '/halls#hall-recommender' }];
+        toolOutput = res;
+      } else if (call.function.name === 'search_halls') {
         const res = await executeSearchHallsTool({
           search: typeof args.search === 'string' ? args.search : undefined,
           minCapacity: typeof args.minCapacity === 'number' ? args.minCapacity : undefined,

@@ -5,6 +5,7 @@ import { rethrowNextControlFlowError } from '@/lib/supabase/config';
 import {
   executeCheckAvailabilityTool,
   executeMyBookingsTool,
+  executeRecommendHallsTool,
   executeSearchHallsTool,
 } from '@/lib/chat/assistant-server-tools';
 import {
@@ -67,9 +68,33 @@ const chatPayloadSchema = z.object({
     .optional(),
 });
 
+const recommendHallsPayloadSchema = z.object({
+  action: z.literal('recommend_halls'),
+  expectedAttendance: z.coerce.number().int().min(1).max(10000).optional(),
+  date: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')
+    .optional(),
+  startTime: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Start time must be HH:MM')
+    .optional(),
+  endTime: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'End time must be HH:MM')
+    .optional(),
+  requiredAmenities: z.array(z.string().trim().max(60)).max(10).optional(),
+  preferredLocation: z.string().trim().max(100).optional(),
+  budgetInr: z.coerce.number().min(0).max(10000000).optional(),
+});
+
 const assistantRequestSchema = z.discriminatedUnion('action', [
   searchHallsPayloadSchema,
   checkAvailabilityPayloadSchema,
+  recommendHallsPayloadSchema,
   myBookingsPayloadSchema,
   chatPayloadSchema,
 ]);
@@ -115,6 +140,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ action: 'check_availability', ...result });
     }
 
+    if (payload.action === 'recommend_halls') {
+      const result = await executeRecommendHallsTool(payload);
+      return NextResponse.json({ action: 'recommend_halls', ...result });
+    }
+
     if (payload.action === 'my_bookings') {
       const result = await executeMyBookingsTool();
       if (result.requiresAuth) {
@@ -134,6 +164,46 @@ export async function POST(request: NextRequest) {
 
     if (aiResult) {
       return NextResponse.json(aiResult);
+    }
+
+    if (/\b(recommend|suggest|best hall|ideal hall|suit(?:able)? hall)\b/i.test(payload.message)) {
+      const guestsMatch = payload.message.match(/\b(\d{1,4})\s*(?:people|guests|attendees|pax)\b/i);
+      const dateMatch = payload.message.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+      const timeMatch = payload.message.match(/\b([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|to|–)\s*([01]?\d|2[0-3]):([0-5]\d)\b/i);
+      const budgetMatch = payload.message.match(/(?:under|budget|max|rs\.?|₹)\s*(\d{3,7})/i);
+
+      const expectedAttendance = guestsMatch ? Number(guestsMatch[1]) : undefined;
+      const date = dateMatch ? dateMatch[1] : undefined;
+      const startTime = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : undefined;
+      const endTime = timeMatch ? `${timeMatch[3].padStart(2, '0')}:${timeMatch[4]}` : undefined;
+      const budgetInr = budgetMatch ? Number(budgetMatch[1]) : undefined;
+
+      const amenityKeywords = ['parking', 'wheelchair', 'stage', 'air-conditioned', 'ac', 'projector', 'audio', 'kitchen'];
+      const requiredAmenities = amenityKeywords.filter((kw) =>
+        payload.message.toLowerCase().includes(kw)
+      );
+
+      const recResult = await executeRecommendHallsTool({
+        expectedAttendance,
+        date,
+        startTime,
+        endTime,
+        budgetInr,
+        requiredAmenities: requiredAmenities.length > 0 ? requiredAmenities : undefined,
+      });
+
+      const introText = recResult.missingPrompt
+        ? `${recResult.missingPrompt}\n\nBased on what you've shared so far, here are the top matching halls (you can also use the full Hall Recommender to filter by all criteria):`
+        : recResult.halls.length > 0
+        ? `Here are the top ${recResult.halls.length} recommended halls scored on live availability, capacity fit, amenities, location, and estimated cost:`
+        : 'No halls matched all of those criteria with live availability. Try adjusting your date, time, attendance, or budget in the Hall Recommender.';
+
+      return NextResponse.json({
+        text: introText,
+        halls: recResult.halls,
+        links: [{ label: 'Open Hall Recommender', href: '/halls#hall-recommender' }],
+        provider: 'rule_based',
+      });
     }
 
     const fallback = await generateRuleBasedReply(payload.message, payload.context || {}, {

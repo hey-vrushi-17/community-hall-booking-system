@@ -21,6 +21,54 @@ export interface StaffMemberSummary {
   updatedAt: string;
 }
 
+export type InventoryCategory =
+  | 'CHAIRS'
+  | 'TABLES'
+  | 'PROJECTORS'
+  | 'SPEAKERS'
+  | 'AIR_CONDITIONERS'
+  | 'KITCHEN_EQUIPMENT'
+  | 'OTHER';
+
+export type InventoryCondition =
+  | 'EXCELLENT'
+  | 'GOOD'
+  | 'FAIR'
+  | 'NEEDS_REPAIR'
+  | 'OUT_OF_SERVICE';
+
+export interface HallInventoryItem {
+  id: string;
+  hallId: string;
+  hallName: string;
+  itemName: string;
+  category: InventoryCategory;
+  equipmentKey?: string | null;
+  totalQuantity: number;
+  availableQuantity: number;
+  damagedQuantity: number;
+  missingQuantity: number;
+  condition: InventoryCondition;
+  repairScheduledDate?: string | null;
+  repairNotes?: string | null;
+  lastInspectedAt?: string | null;
+  updatedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HallInventoryHistoryEntry {
+  id: string;
+  inventoryItemId: string;
+  hallId: string;
+  action: string;
+  summary: string;
+  actorEmail: string;
+  previousQuantity?: number | null;
+  newQuantity?: number | null;
+  createdAt: string;
+}
+
 export type BookingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export type CancellationRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';

@@ -249,8 +249,15 @@ export function HallAssistantPanel({
                         className="rounded-xl border border-[#E5DFD5] bg-[#FAF8F4] p-3 space-y-2"
                       >
                         <div className="space-y-1">
-                          <div className="text-xs font-bold text-[#1C1917]">
-                            {hall.name}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-xs font-bold text-[#1C1917]">
+                              {hall.name}
+                            </div>
+                            {typeof hall.recommendationScore === 'number' && (
+                              <span className="shrink-0 rounded bg-[#EBF3EE] border border-[#CDE3D5] px-1.5 py-0.5 text-[10px] font-bold text-[#1A3B2B]">
+                                {hall.recommendationScore}/100 Match
+                              </span>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#4D4841]">
                             <span className="inline-flex items-center gap-1">
@@ -261,7 +268,26 @@ export function HallAssistantPanel({
                               <MapPin className="w-3 h-3 text-[#A8431F]" aria-hidden="true" />
                               {hall.location}
                             </span>
+                            {typeof hall.estimatedTotalInr === 'number' && (
+                              <span className="font-semibold text-[#18283E]">
+                                Est. ₹{hall.estimatedTotalInr.toLocaleString('en-IN')}
+                              </span>
+                            )}
                           </div>
+
+                          {hall.availabilityLabel && (
+                            <p className="text-[11px] font-medium text-[#1A3B2B]">
+                              {hall.availabilityLabel}
+                            </p>
+                          )}
+
+                          {hall.recommendationReasons && hall.recommendationReasons.length > 0 && (
+                            <ul className="list-disc pl-4 space-y-0.5 text-[10.5px] text-[#4D4841]">
+                              {hall.recommendationReasons.map((reason) => (
+                                <li key={reason}>{reason}</li>
+                              ))}
+                            </ul>
+                          )}
 
                           {hall.amenities && hall.amenities.length > 0 && (
                             <div className="flex flex-wrap gap-1 pt-1">

@@ -31,6 +31,7 @@ import {
 } from '@/lib/config/equipment-catalog';
 import { getVenueVerificationForHall } from '@/lib/services/venue-verification-store';
 import { getPublishedReviewsForHall } from '@/lib/services/hall-review-service';
+import { listHallInventory } from '@/lib/services/inventory-store';
 import { formatDateInAppTz } from '@/lib/utils/timezone';
 
 export const instant = false;
@@ -95,10 +96,11 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
     notFound();
   }
 
-  const [verification, { halls: allActiveHalls }, reviewsPayload] = await Promise.all([
+  const [verification, { halls: allActiveHalls }, reviewsPayload, hallInventory] = await Promise.all([
     getVenueVerificationForHall(hall.id),
     getAllHallsSafe(),
     getPublishedReviewsForHall(hall.id),
+    listHallInventory({ hallId: hall.id }),
   ]);
   const hallOptions = allActiveHalls.map((h) => ({
     id: h.id,
@@ -248,6 +250,42 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
                   </div>
                 ))}
               </div>
+              {hallInventory.length > 0 && (
+                <div className="pt-4 border-t border-[#E5DFD5] space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#18283E]">
+                    Live Equipment Availability
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {hallInventory.map((inv) => {
+                      const isAvail = inv.condition !== 'OUT_OF_SERVICE' && inv.availableQuantity > 0;
+                      return (
+                        <div
+                          key={inv.id}
+                          className="p-2.5 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold text-[#1C1917] block truncate">
+                              {inv.itemName}
+                            </span>
+                            <span className="text-[11px] text-[#615B52]">
+                              {inv.availableQuantity} of {inv.totalQuantity} available
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                              isAvail
+                                ? 'bg-[#EBF3EE] text-[#1A3B2B]'
+                                : 'bg-[#FEF3F2] text-[#B42318]'
+                            }`}
+                          >
+                            {isAvail ? 'Available' : 'Unavailable'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className="civic-card p-6 bg-white border border-[#E5DFD5] space-y-4">

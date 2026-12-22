@@ -162,3 +162,14 @@ npm run build         # Production Next.js build
 - **Service Role Key**: Keep `SUPABASE_SERVICE_ROLE_KEY` strictly on the server; never prefix it with `NEXT_PUBLIC_`.
 - **No Payments or Email Dispatch**: Payment processing and outbound booking confirmation emails are intentionally out of scope; Supabase Auth handles account verification and password recovery emails.
 - **Development Sample Mode**: In-memory mutations in unconfigured sample mode reset when the server process restarts.
+
+## Digital Booking Documents & PDF Generation
+
+CivicSpaces generates PDF booking confirmations, payment receipts, printable HTML layouts, and official administrator booking records directly on the server using [`pdf-lib`](https://pdf-lib.js.org/):
+
+- **Library & Fonts**: `pdf-lib` (`^1.17.1`) with embedded `StandardFonts.Helvetica` and `StandardFonts.HelveticaBold` (A4 layout, no external binary or headless-browser dependency required).
+- **Endpoints**:
+  - `GET /api/bookings/[id]/confirmation?format=pdf|html` — Generates a downloadable PDF or printable confirmation layout for `APPROVED` bookings (authenticated owner) or an official booking record for any status (authenticated `ADMIN`).
+  - `GET /api/bookings/[id]/receipt?format=pdf|html` — Generates a fee and payment receipt PDF or printable layout.
+  - `GET /api/bookings/documents/history` — Lists available and generated digital documents for the signed-in user's **My Bookings** portal.
+- **Security**: All private document endpoints require authentication, verify booking ownership or `ADMIN` role on the server, fetch live database records on each request, and omit personal data from URLs.

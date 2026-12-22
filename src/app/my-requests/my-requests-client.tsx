@@ -19,6 +19,7 @@ import {
   Edit3,
   BellRing,
   SlidersHorizontal,
+  Printer,
 } from 'lucide-react';
 import { BookingAmendmentPanel } from '@/components/halls/booking-amendment-panel';
 import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
@@ -101,6 +102,20 @@ export function MyRequestsClient() {
   >([]);
   const [cancellationWindowHours, setCancellationWindowHours] = React.useState<number>(48);
   const [amendments, setAmendments] = React.useState<BookingAmendment[]>([]);
+  const [digitalDocuments, setDigitalDocuments] = React.useState<
+    Array<{
+      id: string;
+      bookingId: string;
+      referenceNumber: string;
+      hallName: string;
+      documentType: string;
+      title: string;
+      status: string;
+      issuedAt: string;
+      downloadUrl: string;
+      printableUrl?: string;
+    }>
+  >([]);
   const [nowMs, setNowMs] = React.useState<number>(0);
   const [showWelcome, setShowWelcome] = React.useState(() => {
     if (typeof window === 'undefined') return false;
@@ -147,6 +162,7 @@ export function MyRequestsClient() {
       waitlistRes,
       cancelReqRes,
       amendRes,
+      docHistoryRes,
     ] = await Promise.all([
       supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
       supabase
@@ -159,6 +175,7 @@ export function MyRequestsClient() {
       fetch('/api/waitlist?userOnly=true', { cache: 'no-store' }).catch(() => null),
       fetch('/api/bookings/cancellations', { cache: 'no-store' }).catch(() => null),
       fetch('/api/bookings/amendments', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/bookings/documents/history', { cache: 'no-store' }).catch(() => null),
     ]);
 
     if (favRes && favRes.ok) {
@@ -196,6 +213,13 @@ export function MyRequestsClient() {
       const amendData = await amendRes.json().catch(() => null);
       if (Array.isArray(amendData?.amendments)) {
         setAmendments(amendData.amendments);
+      }
+    }
+
+    if (docHistoryRes && docHistoryRes.ok) {
+      const docData = await docHistoryRes.json().catch(() => null);
+      if (Array.isArray(docData?.documents)) {
+        setDigitalDocuments(docData.documents);
       }
     }
 
@@ -957,6 +981,26 @@ export function MyRequestsClient() {
                         </Link>
                       )}
                       {b.status === 'APPROVED' && (
+                        <>
+                          <a
+                            href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=pdf`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#1A3B2B] text-white hover:bg-[#132B20] text-xs font-semibold transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Confirmation PDF</span>
+                          </a>
+                          <a
+                            href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=html`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D8CBB8] bg-white text-[#1C1917] hover:bg-[#FBF9F5] text-xs font-semibold transition-colors"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print</span>
+                          </a>
+                        </>
+                      )}
+                      {b.status === 'APPROVED' && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -982,6 +1026,26 @@ export function MyRequestsClient() {
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>Request Change</span>
                         </Button>
+                      )}
+                      {b.status === 'APPROVED' && (
+                        <>
+                          <a
+                            href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=pdf`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#1A3B2B] text-white hover:bg-[#132B20] text-xs font-semibold transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Confirmation PDF</span>
+                          </a>
+                          <a
+                            href={`/api/bookings/${encodeURIComponent(b.id)}/confirmation?format=html`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D8CBB8] bg-white text-[#1C1917] hover:bg-[#FBF9F5] text-xs font-semibold transition-colors"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print</span>
+                          </a>
+                        </>
                       )}
                       {b.status === 'APPROVED' && (
                         <Button
@@ -1264,6 +1328,60 @@ export function MyRequestsClient() {
                 </div>
               ))}
             </div>
+
+            {digitalDocuments.length > 0 && (
+              <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-3 mt-6">
+                <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-[#1A3B2B]" />
+                      Digital Document History
+                    </h3>
+                    <p className="text-xs text-[#615B52]">
+                      Downloadable booking confirmations, fee receipts, and printable QR passes generated from live records.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-[#615B52]">
+                    {digitalDocuments.length} document{digitalDocuments.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="divide-y divide-[#EFECE6]">
+                  {digitalDocuments.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#1C1917] block">{doc.title}</span>
+                        <span className="text-[11px] text-[#615B52]">
+                          {doc.hallName} &bull; Updated {formatDateInAppTz(doc.issuedAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={doc.downloadUrl}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#1A3B2B] bg-[#EBF3EE] text-[#1A3B2B] hover:bg-[#DCECE2] font-semibold"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download</span>
+                        </a>
+                        {doc.printableUrl && (
+                          <a
+                            href={doc.printableUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#D8CBB8] bg-white text-[#1C1917] hover:bg-[#FBF9F5] font-semibold"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print View</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
