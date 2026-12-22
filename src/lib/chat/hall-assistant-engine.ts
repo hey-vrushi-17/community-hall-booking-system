@@ -47,6 +47,19 @@ export function createChatMessage(
   };
 }
 
+export function createWelcomeMessage(): ChatMessage {
+  return {
+    id: 'assistant-welcome',
+    sender: 'assistant',
+    text: WELCOME_MESSAGE_TEXT,
+    links: [
+      { label: 'Browse Halls', href: '/halls' },
+      { label: 'How It Works', href: '/how-it-works' },
+    ],
+    timestamp: '',
+  };
+}
+
 export function getContextAwareSuggestions(
   context: AssistantConversationContext
 ): SuggestedQuestion[] {
@@ -78,22 +91,23 @@ export function getContextAwareSuggestions(
   return DEFAULT_SUGGESTED_QUESTIONS;
 }
 
-export function createWelcomeMessage(): ChatMessage {
-  return createChatMessage('assistant', WELCOME_MESSAGE_TEXT, {
-    links: [
-      { label: 'Browse Halls', href: '/halls' },
-      { label: 'How It Works', href: '/how-it-works' },
-    ],
-  });
-}
-
 function addDaysToIsoDate(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
-function extractDateFromText(text: string): string | undefined {
+const WEEKDAY_NAMES = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const;
+
+export function extractDateFromText(text: string): string | undefined {
   const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
   if (isoMatch) return isoMatch[1];
 
@@ -101,6 +115,23 @@ function extractDateFromText(text: string): string | undefined {
   const today = getAppTodayDateString();
   if (/\btoday\b/.test(lower)) return today;
   if (/\btomorrow\b/.test(lower)) return addDaysToIsoDate(today, 1);
+
+  const weekdayMatch = lower.match(
+    /\b(?:(next|this)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/
+  );
+  if (weekdayMatch) {
+    const qualifier = weekdayMatch[1];
+    const targetDay = WEEKDAY_NAMES.indexOf(
+      weekdayMatch[2] as (typeof WEEKDAY_NAMES)[number]
+    );
+    const currentDay = new Date(`${today}T00:00:00Z`).getUTCDay();
+    let delta = (targetDay - currentDay + 7) % 7;
+    if (delta === 0 || qualifier === 'next') {
+      if (delta === 0) delta = 7;
+    }
+    return addDaysToIsoDate(today, delta);
+  }
+
   return undefined;
 }
 
@@ -118,7 +149,7 @@ function to24Hour(hourStr: string, minStr?: string, meridiem?: string): string |
   return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
-function extractTimeRangeFromText(
+export function extractTimeRangeFromText(
   text: string
 ): { startTime?: string; endTime?: string } {
   const rangeRegex =
@@ -133,7 +164,7 @@ function extractTimeRangeFromText(
   return { startTime, endTime };
 }
 
-function parseHallSearchCriteria(text: string): {
+export function parseHallSearchCriteria(text: string): {
   search?: string;
   minCapacity?: number;
   amenities?: string[];
@@ -164,11 +195,12 @@ function parseHallSearchCriteria(text: string): {
       .replace(/\b(with|for|capacity|guests|people|parking|ac|stage|hall|halls)\b.*$/i, '')
       .trim();
   } else if (
-    !/\b(view available halls|available halls|browse halls|all halls|find halls?)\b/i.test(lower)
+    !/\b(view available halls|available halls|browse halls|all halls|find halls?|which halls)\b/i.test(lower)
   ) {
     const cleaned = text
-      .replace(/(?:find|search|show|list|looking for|need|want|halls?|venues?|with|capacity|guests?|people|seats?|parking|wheelchair|accessible|stage|sound|audio|dining|catering|projector|ac|and|at least|over)/gi, ' ')
+      .replace(/(?:find|search|show|list|looking for|need|want|which|have|halls?|venues?|with|capacity|guests?|people|seats?|parking|wheelchair|accessible|stage|sound|audio|dining|catering|projector|ac|and|at least|over|a|for)/gi, ' ')
       .replace(/\b\d{2,4}\b/g, ' ')
+      .replace(/[?!.,]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length >= 3) {
@@ -183,11 +215,11 @@ function parseHallSearchCriteria(text: string): {
   };
 }
 
-function extractHallQueryForAvailability(text: string): string | undefined {
+export function extractHallQueryForAvailability(text: string): string | undefined {
   const cleaned = text
-    .replace(/\b(20\d{2}-\d{2}-\d{2}|today|tomorrow)\b/gi, ' ')
+    .replace(/\b(20\d{2}-\d{2}-\d{2}|today|tomorrow|(?:(?:next|this)\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))\b/gi, ' ')
     .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-|–)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, ' ')
-    .replace(/\b(check|hall|availability|available|is|are|for|on|at|from|between|slot|slots|open|book|free)\b/gi, ' ')
+    .replace(/\b(check|hall|availability|available|is|are|for|on|at|from|between|slot|slots|open|book|free|a)\b/gi, ' ')
     .replace(/[?!.,]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -208,9 +240,45 @@ async function callAssistantApi<T>(body: Record<string, unknown>): Promise<{
   return { ok: res.ok, status: res.status, data };
 }
 
-export async function generateHallAssistantReply(
+export interface RuleBasedDeps {
+  searchHalls: (params: {
+    search?: string;
+    minCapacity?: number;
+    amenities?: string[];
+  }) => Promise<{ totalMatches?: number; halls?: AssistantHallCard[]; error?: string }>;
+  checkAvailability: (params: {
+    hallId?: string;
+    hallQuery?: string;
+    date?: string;
+    startTime?: string;
+    endTime?: string;
+  }) => Promise<{
+    status?: string;
+    hall?: AssistantHallCard;
+    halls?: AssistantHallCard[];
+    date?: string;
+    startTime?: string;
+    endTime?: string;
+    timezone?: string;
+    isAvailable?: boolean;
+    message?: string;
+    bookedSlots?: string[];
+    maintenanceSlots?: string[];
+    availableSlotCount?: number;
+    totalSlotCount?: number;
+    error?: string;
+  }>;
+  getMyBookings: () => Promise<{
+    requiresAuth?: boolean;
+    error?: string;
+    bookings?: AssistantBookingCard[];
+  }>;
+}
+
+export async function generateRuleBasedReply(
   rawInput: string,
-  context: AssistantConversationContext = {}
+  context: AssistantConversationContext = {},
+  deps?: RuleBasedDeps
 ): Promise<AssistantReply> {
   const trimmed = rawInput.trim();
   const q = trimmed.toLowerCase();
@@ -224,7 +292,7 @@ export async function generateHallAssistantReply(
   const parsedDate = extractDateFromText(trimmed);
   const parsedTime = extractTimeRangeFromText(trimmed);
 
-  // 1. User's own booking status (enforces Supabase Auth + RLS on the server)
+  // 1. User's own booking status
   if (
     q.includes('status') ||
     q.includes('my booking') ||
@@ -232,13 +300,17 @@ export async function generateHallAssistantReply(
     q.includes('check my') ||
     q.includes('req-')
   ) {
-    const res = await callAssistantApi<{
-      requiresAuth?: boolean;
-      error?: string;
-      bookings?: AssistantBookingCard[];
-    }>({ action: 'my_bookings' });
+    const res = deps
+      ? await deps.getMyBookings()
+      : (
+          await callAssistantApi<{
+            requiresAuth?: boolean;
+            error?: string;
+            bookings?: AssistantBookingCard[];
+          }>({ action: 'my_bookings' })
+        ).data;
 
-    if (res.status === 401 || res.data.requiresAuth) {
+    if (res.requiresAuth) {
       return {
         text:
           'You need to sign in to view your personal booking requests. Sign in to open your My Bookings dashboard, or look up a specific submission by reference code on Track Request.',
@@ -250,14 +322,14 @@ export async function generateHallAssistantReply(
       };
     }
 
-    if (!res.ok) {
+    if (res.error) {
       return {
-        text: res.data.error || 'Unable to load your bookings right now. Please try again.',
+        text: res.error || 'Unable to load your bookings right now. Please try again.',
         links: [{ label: 'Open My Requests', href: '/my-requests' }],
       };
     }
 
-    const bookings = res.data.bookings || [];
+    const bookings = res.bookings || [];
     if (bookings.length === 0) {
       return {
         text:
@@ -277,7 +349,7 @@ export async function generateHallAssistantReply(
     };
   }
 
-  // 2. Availability lookup (real Supabase bookings + maintenance; asks for missing date/time)
+  // 2. Availability lookup
   const isAvailabilityFollowUp =
     context.pendingIntent === 'availability' &&
     Boolean(parsedDate || parsedTime.startTime || context.selectedHall);
@@ -295,44 +367,37 @@ export async function generateHallAssistantReply(
     const effectiveHallId = !hallQuery && context.selectedHall ? context.selectedHall.id : undefined;
     const effectiveDate = parsedDate || context.date;
 
-    const res = await callAssistantApi<{
-      status?: string;
-      hall?: AssistantHallCard;
-      halls?: AssistantHallCard[];
-      date?: string;
-      startTime?: string;
-      endTime?: string;
-      timezone?: string;
-      isAvailable?: boolean;
-      message?: string;
-      bookedSlots?: string[];
-      maintenanceSlots?: string[];
-      availableSlotCount?: number;
-      totalSlotCount?: number;
-      error?: string;
-    }>({
-      action: 'check_availability',
-      hallId: effectiveHallId,
-      hallQuery,
-      date: effectiveDate,
-      startTime: parsedTime.startTime,
-      endTime: parsedTime.endTime,
-    });
+    const data = deps
+      ? await deps.checkAvailability({
+          hallId: effectiveHallId,
+          hallQuery,
+          date: effectiveDate,
+          startTime: parsedTime.startTime,
+          endTime: parsedTime.endTime,
+        })
+      : (
+          await callAssistantApi<Awaited<ReturnType<RuleBasedDeps['checkAvailability']>>>({
+            action: 'check_availability',
+            hallId: effectiveHallId,
+            hallQuery,
+            date: effectiveDate,
+            startTime: parsedTime.startTime,
+            endTime: parsedTime.endTime,
+          })
+        ).data;
 
-    if (!res.ok) {
+    if (data.error) {
       return {
-        text: res.data.error || 'Unable to check live availability right now.',
+        text: data.error || 'Unable to check live availability right now.',
         links: [{ label: 'Browse Halls', href: '/halls' }],
       };
     }
-
-    const data = res.data;
 
     if (data.status === 'NEEDS_HALL' || data.status === 'MULTIPLE_HALLS_MATCHED') {
       const msg =
         data.status === 'MULTIPLE_HALLS_MATCHED'
           ? 'Multiple halls matched that name. Please pick one below or specify the full hall name along with your date (YYYY-MM-DD):'
-          : 'Which hall would you like to check? Enter the hall name and date (for example: "Ravindra Kalakshetra on 2026-12-25 from 10:00 to 14:00"), or pick a hall below:';
+          : 'Which hall would you like to check? Pick a hall below or enter the hall name and date (YYYY-MM-DD):';
       return {
         text: msg,
         halls: data.halls,
@@ -411,7 +476,7 @@ export async function generateHallAssistantReply(
     }
   }
 
-  // 3. Hall search (retrieves active halls from Supabase with capacity/location/amenities filters)
+  // 3. Hall search
   if (
     q.includes('view available halls') ||
     q.includes('find hall') ||
@@ -429,7 +494,6 @@ export async function generateHallAssistantReply(
     q.includes('hubballi') ||
     q.includes('dharwad')
   ) {
-    // Handle "how do I book a hall?" separately before generic "hall" match
     if (
       q.includes('how do i book') ||
       q.includes('booking process') ||
@@ -446,24 +510,28 @@ export async function generateHallAssistantReply(
     }
 
     const criteria = parseHallSearchCriteria(trimmed);
-    const res = await callAssistantApi<{
-      totalMatches?: number;
-      halls?: AssistantHallCard[];
-      error?: string;
-    }>({
-      action: 'search_halls',
-      ...criteria,
-    });
+    const res = deps
+      ? await deps.searchHalls(criteria)
+      : (
+          await callAssistantApi<{
+            totalMatches?: number;
+            halls?: AssistantHallCard[];
+            error?: string;
+          }>({
+            action: 'search_halls',
+            ...criteria,
+          })
+        ).data;
 
-    if (!res.ok) {
+    if (res.error) {
       return {
-        text: res.data.error || 'Unable to load halls from the database right now.',
+        text: res.error || 'Unable to load halls from the database right now.',
         links: [{ label: 'Open Halls Directory', href: '/halls' }],
       };
     }
 
-    const halls = res.data.halls || [];
-    const total = res.data.totalMatches || halls.length;
+    const halls = res.halls || [];
+    const total = res.totalMatches || halls.length;
     if (halls.length === 0) {
       return {
         text:
@@ -534,7 +602,6 @@ export async function generateHallAssistantReply(
     };
   }
 
-  // Fallback with helpful navigation options
   return {
     text:
       'I couldn’t match that directly, but I can search active halls by location, capacity, or amenities, check live date/time availability, or show your signed-in booking statuses. Use the links below or try a suggested question.',
@@ -546,4 +613,25 @@ export async function generateHallAssistantReply(
       { label: 'Support', href: '/support' },
     ],
   };
+}
+
+export async function generateHallAssistantReply(
+  rawInput: string,
+  context: AssistantConversationContext = {}
+): Promise<AssistantReply> {
+  const res = await callAssistantApi<AssistantReply & { error?: string }>({
+    action: 'chat',
+    message: rawInput.trim(),
+    context,
+  });
+
+  if (res.status === 429) {
+    throw new Error(res.data.error || 'Too many requests. Please wait a moment and try again.');
+  }
+
+  if (res.ok && res.data?.text) {
+    return res.data;
+  }
+
+  return generateRuleBasedReply(rawInput, context);
 }

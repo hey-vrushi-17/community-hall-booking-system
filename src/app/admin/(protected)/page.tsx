@@ -1,5 +1,7 @@
 import { Metadata } from 'next';
+import { connection } from 'next/server';
 import { getAdminDashboardSummary, getAuditEvents } from '@/lib/services/booking-store';
+import { getAdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
 import { DatabaseSetupError, getAllHallsAdmin } from '@/lib/services/hall-service';
 import { AdminDashboardClient } from '@/components/admin/admin-dashboard-client';
 import { AlertTriangle } from 'lucide-react';
@@ -13,20 +15,24 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminDashboardPage() {
+  await connection();
   let summary = null;
   let halls = null;
   let recentAudit = null;
+  let analyticsReport = null;
   let dbError: string | null = null;
 
   try {
-    const [s, h, a] = await Promise.all([
+    const [s, h, a, r] = await Promise.all([
       getAdminDashboardSummary(),
       getAllHallsAdmin(true),
       getAuditEvents(),
+      getAdminAnalyticsReport(),
     ]);
     summary = s;
     halls = h;
     recentAudit = a;
+    analyticsReport = r;
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);
     dbError =
@@ -35,7 +41,7 @@ export default async function AdminDashboardPage() {
         : 'Unable to load administrative overview from the database.';
   }
 
-  if (dbError || !summary || !halls || !recentAudit) {
+  if (dbError || !summary || !halls || !recentAudit || !analyticsReport) {
     return (
       <div className="civic-card p-10 bg-white border border-[#FECDCA] text-center space-y-3">
         <AlertTriangle className="w-10 h-10 text-[#B42318] mx-auto" />
@@ -60,6 +66,7 @@ export default async function AdminDashboardPage() {
         summary={summary}
         halls={halls}
         recentAuditEvents={recentAudit.slice(0, 6)}
+        initialAnalyticsReport={analyticsReport}
       />
     </div>
   );

@@ -20,6 +20,7 @@ import {
 import { Suspense } from 'react';
 import { DatabaseSetupError, getAllHallsSafe, getHallBySlug } from '@/lib/services/hall-service';
 import { HallDetailsInteractive } from '@/components/halls/hall-details-interactive';
+import { HallReviewsSection } from '@/components/halls/hall-reviews-section';
 import { VenuePoliciesCard } from '@/components/halls/venue-policies-card';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
 import { SITE_CONFIG } from '@/lib/config/site-config';
@@ -29,6 +30,7 @@ import {
   getAvailableRoomLayoutsForHall,
 } from '@/lib/config/equipment-catalog';
 import { getVenueVerificationForHall } from '@/lib/services/venue-verification-store';
+import { getPublishedReviewsForHall } from '@/lib/services/hall-review-service';
 import { formatDateInAppTz } from '@/lib/utils/timezone';
 
 export const instant = false;
@@ -93,9 +95,10 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
     notFound();
   }
 
-  const [verification, { halls: allActiveHalls }] = await Promise.all([
+  const [verification, { halls: allActiveHalls }, reviewsPayload] = await Promise.all([
     getVenueVerificationForHall(hall.id),
     getAllHallsSafe(),
+    getPublishedReviewsForHall(hall.id),
   ]);
   const hallOptions = allActiveHalls.map((h) => ({
     id: h.id,
@@ -427,6 +430,15 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
           <Suspense fallback={<div className="py-12 text-center text-sm text-[#615B52]">Loading availability schedule...</div>}>
             <HallDetailsInteractive hall={hall} halls={hallOptions} initialDateParam={date} />
           </Suspense>
+        </section>
+
+        <section id="reviews-section" className="pt-4 border-t border-[#E5DFD5]">
+          <HallReviewsSection
+            hallId={hall.id}
+            hallName={hall.name}
+            initialReviews={reviewsPayload.reviews}
+            initialSummary={reviewsPayload.summary}
+          />
         </section>
       </div>
     </div>

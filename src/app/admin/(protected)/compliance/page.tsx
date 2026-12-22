@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import { connection } from 'next/server';
 import { complianceStore } from '@/lib/services/compliance-store';
 import { ComplianceManagementClient } from '@/components/admin/compliance-management-client';
 import { DataRetentionPanel } from '@/components/admin/data-retention-panel';
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminCompliancePage() {
+  await connection();
   let deletionRequests: Awaited<ReturnType<typeof complianceStore.getDeletionRequests>> = [];
   let breachIncidents: Awaited<ReturnType<typeof complianceStore.getBreachIncidents>> = [];
   let consentSummary: Awaited<ReturnType<typeof complianceStore.getAllConsentSummary>> = {

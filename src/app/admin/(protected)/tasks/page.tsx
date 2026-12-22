@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: 'Assign inspections, setup, cleaning, and maintenance tasks to staff and track completion.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminTasksPage() {
   const [initialTasks, halls, bookings] = await Promise.all([

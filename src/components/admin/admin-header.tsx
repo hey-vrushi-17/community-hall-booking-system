@@ -216,6 +216,7 @@ export function AdminHeader({ user, pendingCount = 0 }: AdminHeaderProps) {
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={isActive ? 'page' : undefined}
                 className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
                   isActive
                     ? 'border-[#1A3B2B] text-[#1A3B2B] bg-[#FBF9F5]'

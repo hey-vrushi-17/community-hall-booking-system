@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: 'Attach event rules, setup instructions, and required forms to halls or bookings.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminTemplatesPage() {
   const [initialTemplates, halls, bookings] = await Promise.all([

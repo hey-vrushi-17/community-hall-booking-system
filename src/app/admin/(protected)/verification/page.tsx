@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: 'Review hall addresses, rates, amenities, accessibility details, and photos.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminVerificationPage() {
   const [halls, initialVerifications] = await Promise.all([

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: 'Review and respond to user support tickets linked to bookings.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminSupportPage() {
   const initialTickets = await listAllSupportTickets();

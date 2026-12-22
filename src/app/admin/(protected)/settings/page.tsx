@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: 'Manage operating hours, cancellation windows, deposit rules, notification preferences, and policies.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminSettingsPage() {
   const [initialSettings, initialHistory] = await Promise.all([

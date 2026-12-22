@@ -129,6 +129,15 @@ Booking notifications (customer request received, administrator new-request noti
 
 ---
 
+## Hall Assistant (Optional OpenAI Integration)
+
+The floating **Hall Assistant** (`/api/assistant`) connects to Supabase via controlled server-side tools (`search_halls`, `check_availability`, `get_my_bookings`) with Zod input validation and sliding-window rate limiting (`20` requests/minute).
+
+- **Rule-Based Mode (Default):** Works out of the box without any AI API key.
+- **Optional OpenAI Mode:** Set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-4o-mini`) in `.env.local`. All OpenAI calls happen strictly on the server and automatically fall back to the rule-based engine if the key is unset or an upstream error occurs. Never prefix `OPENAI_API_KEY` with `NEXT_PUBLIC_`.
+
+---
+
 ## Running Locally & Verification
 
 ```bash

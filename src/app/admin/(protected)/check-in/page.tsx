@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: 'Verify booking references or QR codes, check in guests, and record post-event hall inspections.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminCheckInPage() {
   const initialItems = await listApprovedBookingsWithCheckIn();

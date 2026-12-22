@@ -14,6 +14,8 @@ import {
   History,
 } from 'lucide-react';
 import { AdminDashboardSummary, AuditEvent, Hall } from '@/types';
+import type { AdminAnalyticsReport } from '@/lib/services/admin-analytics-service';
+import { AdminAnalyticsSection } from '@/components/admin/admin-analytics-section';
 import { Button } from '@/components/ui/button';
 import { formatDateInAppTz, formatTimeInAppTz, formatDateTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 
@@ -21,12 +23,14 @@ interface AdminDashboardClientProps {
   summary: AdminDashboardSummary;
   halls: Hall[];
   recentAuditEvents: AuditEvent[];
+  initialAnalyticsReport?: AdminAnalyticsReport;
 }
 
 export function AdminDashboardClient({
   summary,
   halls,
   recentAuditEvents,
+  initialAnalyticsReport,
 }: AdminDashboardClientProps) {
   const tzLabel = getTimezoneLabel();
 
@@ -127,7 +131,12 @@ export function AdminDashboardClient({
         </div>
       </div>
 
-      {/* 2. Hall Utilization Breakdown */}
+      {/* 2. Real Supabase Booking Analytics, Filters & CSV Export */}
+      {initialAnalyticsReport && (
+        <AdminAnalyticsSection initialReport={initialAnalyticsReport} halls={halls} />
+      )}
+
+      {/* 3. Hall Utilization Breakdown */}
       <div className="civic-card p-6 bg-white border border-[#E5DFD5] shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5DFD5] pb-4">
           <div>

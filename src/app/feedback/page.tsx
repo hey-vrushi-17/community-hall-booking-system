@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'Rate cleanliness, accessibility, facilities, and the booking process after your event.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function FeedbackPage({
   searchParams,

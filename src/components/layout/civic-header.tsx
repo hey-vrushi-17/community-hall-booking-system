@@ -24,6 +24,15 @@ export function CivicHeader() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  React.useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
   const navLinks = [
     { href: '/', label: t('overview') },
     { href: '/halls', label: t('browseHalls') },
@@ -211,23 +220,76 @@ export function CivicHeader() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-[#E5DFD5] bg-[#FAF8F4] px-4 pt-3 pb-5 space-y-3 shadow-lg">
-          <nav className="flex flex-col space-y-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2 text-sm font-medium text-[#1C1917] rounded-md hover:bg-[#F3EFE8]"
-              >
-                {link.label}
-              </Link>
-            ))}
+          <nav className="flex flex-col space-y-1" aria-label="Mobile Navigation">
+            {navLinks.map((link) => {
+              const isActive =
+                link.href === '/'
+                  ? pathname === '/'
+                  : pathname.startsWith(link.href) && !link.href.includes('#');
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`px-3 py-2 text-sm font-medium rounded-md ${
+                    isActive
+                      ? 'bg-[#EBF3EE] text-[#1A3B2B] font-semibold'
+                      : 'text-[#1C1917] hover:bg-[#F3EFE8]'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
           </nav>
+
+          {/* Mobile Language & Utility Links */}
+          <div className="pt-2 border-t border-[#E5DFD5] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="inline-flex items-center rounded border border-[#CDC5B7] bg-white overflow-hidden" role="group" aria-label="Language selection">
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                aria-pressed={lang === 'en'}
+                className={`px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  lang === 'en' ? 'bg-[#1A3B2B] text-white' : 'text-[#615B52] hover:text-[#1C1917]'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('kn')}
+                aria-pressed={lang === 'kn'}
+                className={`px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  lang === 'kn' ? 'bg-[#1A3B2B] text-white' : 'text-[#615B52] hover:text-[#1C1917]'
+                }`}
+              >
+                ಕನ್ನಡ
+              </button>
+            </div>
+            <div className="flex items-center gap-3 font-semibold">
+              <Link
+                href="/support"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-[#1A3B2B] hover:underline"
+              >
+                Help &amp; Support
+              </Link>
+              <Link
+                href="/admin"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-[#18283E] hover:underline"
+              >
+                {t('staffPortal')}
+              </Link>
+            </div>
+          </div>
+
           <div className="pt-2 border-t border-[#E5DFD5] flex flex-col gap-2">
             {isConfigured && !isLoading && (
               user ? (
                 <>
-                  <NotificationBell scope="citizen" tone="light" />
                   <Link
                     href="/my-requests"
                     onClick={() => setMobileMenuOpen(false)}

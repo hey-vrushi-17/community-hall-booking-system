@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: 'Controlled exports of hall and booking records, scheduled backups, and restore tools.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AdminBackupsPage() {
   const initialSnapshots = await listBackupSnapshots();

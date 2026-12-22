@@ -35,6 +35,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     min-height: 100vh;
+    overflow-x: clip;
     display: flex;
     flex-direction: column;
     @apply text-foreground;
@@ -54,6 +55,7 @@
   }
   html {
     @apply font-sans;
+    overflow-x: clip;
   }
 }
 
@@ -97,6 +99,14 @@
   border-color: var(--civic-border-strong);
   box-shadow: 0 10px 25px -5px rgba(26, 59, 43, 0.08), 0 4px 10px -4px rgba(28, 25, 23, 0.05);
   transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .civic-card,
+  .civic-card-hover:hover {
+    transition: none;
+    transform: none;
+  }
 }
 
 /* Login & Post-Sign-In Welcome Animations */

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     'Live operational status for CivicSpaces booking, availability, payment, and email notification services.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function ServiceStatusPage() {
   const initialReport = await getSystemServiceStatus();

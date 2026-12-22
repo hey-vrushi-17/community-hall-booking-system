@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'Common questions, booking-linked help requests, and private support ticket tracking.',
 };
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function SupportPage({
   searchParams,
