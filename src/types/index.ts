@@ -94,6 +94,41 @@ export interface BookingCancellationRequest {
   updatedAt: string;
 }
 
+export type EventPlanningCategory =
+  | 'SEATING'
+  | 'CATERING'
+  | 'DECORATION'
+  | 'EQUIPMENT'
+  | 'FACILITY_PREP'
+  | 'OTHER';
+
+export interface EventPlanningTemplate {
+  id: string;
+  eventType: string;
+  title: string;
+  category: EventPlanningCategory;
+  daysBeforeEvent: number;
+  isStaffPrep: boolean;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface EventPlanningTask {
+  id: string;
+  bookingId: string;
+  userId?: string | null;
+  title: string;
+  category: EventPlanningCategory;
+  dueDate?: string | null;
+  completed: boolean;
+  completedAt?: string | null;
+  isCustom: boolean;
+  assignedStaffEmail?: string | null;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type MaintenanceStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
 export interface User {
@@ -106,6 +141,19 @@ export interface User {
   createdAt: string;
   updatedAt: string;
   documents?: UploadedBookingDocument[];
+}
+
+export type FloorPlanZoneType = 'SEATING' | 'STAGE' | 'ENTRANCE' | 'KITCHEN' | 'PARKING';
+
+export interface FloorPlanZone {
+  id: string;
+  type: FloorPlanZoneType;
+  label: string;
+  description?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface Hall {
@@ -125,6 +173,15 @@ export interface Hall {
     alt: string;
     credit?: string;
   }[];
+  panoramicImages?: {
+    url: string;
+    alt: string;
+    label?: string;
+  }[];
+  floorPlanUrl?: string | null;
+  floorPlanZones?: FloorPlanZone[];
+  latitude?: number | null;
+  longitude?: number | null;
   featured: boolean;
   isActive: boolean;
   rulesAndPolicies: string[];
@@ -133,12 +190,16 @@ export interface Hall {
     close: string;
     days: string;
   };
+  setupBufferMinutes?: number;
+  cleaningBufferMinutes?: number;
   accessibility?: VenueAccessibilityDetails;
 }
 
 export type AccessibilityNeedKey =
   | 'entrances'
+  | 'ramps'
   | 'restrooms'
+  | 'lifts'
   | 'parking'
   | 'seating'
   | 'assistance';
@@ -150,11 +211,18 @@ export interface VenueAccessibilityFeature {
 
 export interface VenueAccessibilityDetails {
   entrances: VenueAccessibilityFeature;
+  ramps?: VenueAccessibilityFeature;
   restrooms: VenueAccessibilityFeature;
+  lifts?: VenueAccessibilityFeature;
   parking: VenueAccessibilityFeature;
   seating: VenueAccessibilityFeature;
   assistance: VenueAccessibilityFeature;
 }
+
+export type DocumentVerificationStatus =
+  | 'PENDING_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED_REPLACEMENT_REQUIRED';
 
 export interface UploadedBookingDocument {
   id: string;
@@ -162,6 +230,54 @@ export interface UploadedBookingDocument {
   path: string;
   size: number;
   mimeType: string;
+  requirementLabel?: string;
+  verificationStatus?: DocumentVerificationStatus;
+  rejectionReason?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  uploadedAt?: string;
+}
+
+export interface EventDocumentRequirement {
+  id: string;
+  eventType: string;
+  documentName: string;
+  description?: string;
+  isRequired: boolean;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface ApprovalWorkflowStage {
+  id: string;
+  stageOrder: number;
+  name: string;
+  description?: string;
+  allowedRoles: Array<'ADMIN' | 'STAFF'>;
+  reviewerEmails: string[];
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface BookingApprovalStep {
+  id: string;
+  bookingId: string;
+  stageId: string;
+  stageOrder: number;
+  stageName: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewerId?: string | null;
+  reviewerEmail?: string | null;
+  decisionNotes?: string | null;
+  decidedAt?: string | null;
+}
+
+export interface BookingApprovalProgress {
+  bookingId: string;
+  bookingStatus: BookingStatus;
+  totalStages: number;
+  currentStageOrder: number | null;
+  steps: BookingApprovalStep[];
 }
 
 export type WaitlistStatus = 'WAITING' | 'NOTIFIED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
@@ -327,6 +443,7 @@ export interface Booking {
   eventType: string;
   expectedAttendees: number;
   specialRequests?: string | null;
+  accessibilityRequest?: string | null;
 
   // Event Setup Planning
   roomLayout?: 'THEATER' | 'CLASSROOM' | 'BANQUET' | 'U_SHAPE' | 'OPEN_FLOOR' | null;
@@ -336,7 +453,7 @@ export interface Booking {
     id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
     quantity: number;
   }>;
-  preferredLanguage?: 'en' | 'kn';
+  preferredLanguage?: 'en' | 'hi' | 'mr' | 'kn';
   reminderEnabled?: boolean;
   reminderLeadHours?: number | null;
   reminderSentAt?: string | null;
@@ -504,7 +621,7 @@ export interface TimeSlot {
   startTime: string;
   endTime: string;
   isAvailable: boolean;
-  conflictReason?: 'APPROVED_BOOKING' | 'MAINTENANCE_WINDOW' | 'OUTSIDE_HOURS';
+  conflictReason?: 'APPROVED_BOOKING' | 'BUFFER_PERIOD' | 'MAINTENANCE_WINDOW' | 'OUTSIDE_HOURS';
   conflictDetails?: string;
   bookingStatus?: BookingStatus;
 }
@@ -639,10 +756,15 @@ export interface MultiBookingGroup {
   eventName: string;
   eventType: string;
   expectedAttendees: number;
+  combinedCapacity?: number;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
   items: MultiBookingItem[];
   totalBaseRentalFee: number;
   totalSecurityDeposit: number;
   combinedEstimatedTotal: number;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  decisionNotes?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -881,6 +1003,8 @@ export interface SystemSettings {
   sendFeedbackInvitations: boolean;
   sendEventReminders?: boolean;
   eventReminderLeadHours?: number;
+  defaultSetupBufferMinutes?: number;
+  defaultCleaningBufferMinutes?: number;
   generalPolicyNotes: string;
   updatedBy?: string;
   updatedAt: string;

@@ -21,16 +21,20 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import {
+  ApprovalWorkflowStage,
   AuditEvent,
   Booking,
   BookingAmendment,
+  BookingApprovalProgress,
   BookingCancellationRequest,
   BookingPaymentRecord,
   Hall,
+  MultiBookingGroup,
   RecurringBookingConflictInfo,
   RecurringBookingSeries,
   UploadedBookingDocument,
 } from '@/types';
+import { ApprovalProgressTimeline } from '@/components/halls/approval-progress-timeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DecisionModal } from './decision-modal';
@@ -41,9 +45,11 @@ interface RequestQueueClientProps {
   initialBookings: Booking[];
   halls: Hall[];
   initialRecurringSeries?: RecurringBookingSeries[];
+  initialMultiGroups?: MultiBookingGroup[];
   initialAmendments?: BookingAmendment[];
   initialCancellationRequests?: BookingCancellationRequest[];
   initialChangeHistory?: AuditEvent[];
+  assignedReviewBookingIds?: string[];
 }
 
 const PAGE_SIZE = 10;
@@ -52,9 +58,11 @@ export function RequestQueueClient({
   initialBookings,
   halls,
   initialRecurringSeries = [],
+  initialMultiGroups = [],
   initialAmendments = [],
   initialCancellationRequests = [],
   initialChangeHistory = [],
+  assignedReviewBookingIds = [],
 }: RequestQueueClientProps) {
   const [bookings, setBookings] = React.useState<Booking[]>(initialBookings);
   const [cancellationList, setCancellationList] = React.useState<BookingCancellationRequest[]>(
@@ -76,6 +84,15 @@ export function RequestQueueClient({
   const [recurringSeriesList, setRecurringSeriesList] = React.useState<RecurringBookingSeries[]>(
     initialRecurringSeries
   );
+  const [multiGroupsList, setMultiGroupsList] = React.useState<MultiBookingGroup[]>(
+    initialMultiGroups
+  );
+  const [selectedMultiGroup, setSelectedMultiGroup] = React.useState<MultiBookingGroup | null>(
+    initialMultiGroups[0] || null
+  );
+  const [multiDecisionNotes, setMultiDecisionNotes] = React.useState('');
+  const [multiActionLoading, setMultiActionLoading] = React.useState(false);
+  const [multiActionError, setMultiActionError] = React.useState<string | null>(null);
   const [selectedSeries, setSelectedSeries] = React.useState<RecurringBookingSeries | null>(null);
   const [seriesConflicts, setSeriesConflicts] = React.useState<RecurringBookingConflictInfo[]>([]);
   const [seriesConflictsLoading, setSeriesConflictsLoading] = React.useState(false);
@@ -93,6 +110,134 @@ export function RequestQueueClient({
   const [feedbackMessage, setFeedbackMessage] = React.useState<string | null>(null);
   const [feedbackVariant, setFeedbackVariant] = React.useState<'success' | 'warning'>('success');
   const [selectedDocs, setSelectedDocs] = React.useState<UploadedBookingDocument[]>([]);
+  const [docRejectReasons, setDocRejectReasons] = React.useState<Record<string, string>>({});
+  const [docVerifyLoadingId, setDocVerifyLoadingId] = React.useState<string | null>(null);
+  const [docVerifyError, setDocVerifyError] = React.useState<string | null>(null);
+  const [assignedReviewIds, setAssignedReviewIds] = React.useState<string[]>(
+    assignedReviewBookingIds
+  );
+  const [workflowState, setWorkflowState] = React.useState<{
+    progress: BookingApprovalProgress;
+    currentStage: ApprovalWorkflowStage | null;
+    canCurrentUserReview: boolean;
+  } | null>(null);
+  const [workflowNotes, setWorkflowNotes] = React.useState('');
+  const [workflowLoading, setWorkflowLoading] = React.useState(false);
+  const [workflowError, setWorkflowError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!selectedBooking) return;
+    let active = true;
+    fetch(`/api/admin/bookings/${encodeURIComponent(selectedBooking.id)}/workflow-review`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.progress) {
+          setWorkflowState({
+            progress: data.progress,
+            currentStage: data.currentStage || null,
+            canCurrentUserReview: Boolean(data.canCurrentUserReview),
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [selectedBooking]);
+
+  const handleStageReview = async (decision: 'APPROVED' | 'REJECTED') => {
+    if (!selectedBooking) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(selectedBooking.id)}/workflow-review`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision, decisionNotes: workflowNotes }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setWorkflowError(data?.error || 'Failed to record stage review.');
+        return;
+      }
+      if (data.progress) {
+        setWorkflowState((prev) =>
+          prev
+            ? {
+                ...prev,
+                progress: data.progress,
+              }
+            : null
+        );
+      }
+      if (data.booking) {
+        setSelectedBooking(data.booking);
+        setBookings((prev) =>
+          prev.map((b) => (b.id === data.booking.id ? data.booking : b))
+        );
+      }
+      setAssignedReviewIds((prev) => prev.filter((id) => id !== selectedBooking.id));
+      setWorkflowNotes('');
+      setFeedbackMessage(
+        data.finalized
+          ? `Final decision recorded for ${selectedBooking.referenceNumber}.`
+          : `Approved current workflow stage for ${selectedBooking.referenceNumber}. Advanced to next stage.`
+      );
+      setTimeout(() => setFeedbackMessage(null), 6000);
+    } catch {
+      setWorkflowError('Network error while submitting stage review.');
+    } finally {
+      setWorkflowLoading(false);
+    }
+  };
+
+  const handleVerifyDocument = async (
+    bookingId: string,
+    documentId: string,
+    decision: 'VERIFIED' | 'REJECTED_REPLACEMENT_REQUIRED'
+  ) => {
+    setDocVerifyLoadingId(documentId);
+    setDocVerifyError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(bookingId)}/documents/verify`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            documentId,
+            decision,
+            reason: docRejectReasons[documentId] || '',
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setDocVerifyError(data?.error || 'Failed to update document verification.');
+        return;
+      }
+      if (data.document) {
+        setSelectedDocs((prev) =>
+          prev.map((d) => (d.id === documentId ? data.document : d))
+        );
+      }
+      setFeedbackMessage(
+        decision === 'VERIFIED'
+          ? 'Document marked as Verified.'
+          : 'Document rejected and customer notified to upload a replacement.'
+      );
+      setTimeout(() => setFeedbackMessage(null), 6000);
+    } catch {
+      setDocVerifyError('Network error while verifying document.');
+    } finally {
+      setDocVerifyLoadingId(null);
+    }
+  };
   const [selectedPayment, setSelectedPayment] = React.useState<BookingPaymentRecord | null>(null);
   const [refundAmount, setRefundAmount] = React.useState('');
   const [refundReason, setRefundReason] = React.useState('');
@@ -151,7 +296,11 @@ export function RequestQueueClient({
 
   const filteredBookings = React.useMemo(() => {
     return bookings.filter((b) => {
-      if (statusFilter !== 'ALL' && b.status !== statusFilter) {
+      if (statusFilter === 'MY_REVIEWS') {
+        if (b.status !== 'PENDING' || !assignedReviewIds.includes(b.id)) {
+          return false;
+        }
+      } else if (statusFilter !== 'ALL' && b.status !== statusFilter) {
         return false;
       }
 
@@ -173,7 +322,7 @@ export function RequestQueueClient({
 
       return true;
     });
-  }, [bookings, statusFilter, hallFilter, searchQuery]);
+  }, [bookings, statusFilter, hallFilter, searchQuery, assignedReviewIds]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -187,6 +336,9 @@ export function RequestQueueClient({
   const rejectedCount = bookings.filter((b) => b.status === 'REJECTED').length;
   const recurringPendingCount = recurringSeriesList.filter((s) =>
     s.items.some((it) => (it.status || 'PENDING') === 'PENDING')
+  ).length;
+  const multiPendingCount = multiGroupsList.filter(
+    (g) => (g.status || 'PENDING') === 'PENDING'
   ).length;
   const cancellationPendingCount = cancellationList.filter((c) => c.status === 'PENDING').length;
 
@@ -309,6 +461,67 @@ export function RequestQueueClient({
       setAmendmentActionError('Network error while processing amendment decision.');
     } finally {
       setAmendmentActionLoading(false);
+    }
+  };
+
+  const filteredMultiGroups = React.useMemo(() => {
+    return multiGroupsList.filter((g) => {
+      if (hallFilter !== 'ALL' && !g.items.some((it) => it.hallId === hallFilter)) return false;
+      if (searchQuery.trim() !== '') {
+        const q = searchQuery.toLowerCase().trim();
+        const matches =
+          g.groupReference.toLowerCase().includes(q) ||
+          g.eventName.toLowerCase().includes(q) ||
+          g.requesterName.toLowerCase().includes(q) ||
+          g.items.some((it) => it.hallName.toLowerCase().includes(q));
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [multiGroupsList, hallFilter, searchQuery]);
+
+  const handleMultiGroupDecision = async (action: 'approve' | 'reject') => {
+    if (!selectedMultiGroup) return;
+    setMultiActionLoading(true);
+    setMultiActionError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/multi-bookings/${encodeURIComponent(selectedMultiGroup.id)}/${action}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decisionNotes: multiDecisionNotes }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setMultiActionError(data?.error || `Failed to ${action} multi-hall group.`);
+        return;
+      }
+      if (data.group) {
+        setMultiGroupsList((prev) =>
+          prev.map((item) => (item.id === data.group.id ? data.group : item))
+        );
+        setSelectedMultiGroup(data.group);
+        setBookings((prev) =>
+          prev.map((b) => {
+            const match = data.group.items.find(
+              (it: MultiBookingGroup['items'][number]) => it.bookingId === b.id
+            );
+            return match ? { ...b, status: match.status } : b;
+          })
+        );
+      }
+      setFeedbackMessage(
+        action === 'approve'
+          ? `Atomically approved all halls in ${selectedMultiGroup.groupReference}.`
+          : `Declined multi-hall group ${selectedMultiGroup.groupReference}.`
+      );
+      setTimeout(() => setFeedbackMessage(null), 7000);
+    } catch {
+      setMultiActionError('Network error while processing multi-hall group decision.');
+    } finally {
+      setMultiActionLoading(false);
     }
   };
 
@@ -592,6 +805,8 @@ export function RequestQueueClient({
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E5DFD5] pb-3">
           {[
             { key: 'PENDING', label: 'Pending Review', count: pendingCount, highlight: true },
+            { key: 'MY_REVIEWS', label: 'My Pending Reviews', count: assignedReviewIds.length, highlight: assignedReviewIds.length > 0 },
+            { key: 'MULTI', label: 'Multi-Hall Groups', count: multiPendingCount, highlight: multiPendingCount > 0 },
             { key: 'RECURRING', label: 'Recurring Schedules', count: recurringPendingCount, highlight: recurringPendingCount > 0 },
             { key: 'AMENDMENTS', label: 'Reschedules & Amendments', count: amendmentPendingCount, highlight: amendmentPendingCount > 0 },
             { key: 'CANCELLATIONS', label: 'Cancellations', count: cancellationPendingCount, highlight: cancellationPendingCount > 0 },
@@ -1121,6 +1336,203 @@ export function RequestQueueClient({
             </div>
           )}
         </div>
+      ) : statusFilter === 'MULTI' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-3">
+            <div className="flex items-center justify-between text-xs text-[#615B52] px-1">
+              <span>
+                Showing <strong>{filteredMultiGroups.length}</strong> multi-hall application
+                {filteredMultiGroups.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {filteredMultiGroups.length === 0 ? (
+              <div className="civic-card p-12 bg-white border border-[#E5DFD5] text-center space-y-2">
+                <FileText className="w-10 h-10 text-[#1A3B2B] mx-auto" />
+                <h4 className="text-base font-bold text-[#1C1917]">No Multi-Hall Applications</h4>
+                <p className="text-xs text-[#615B52] max-w-sm mx-auto">
+                  No multi-hall group booking requests currently match your filters.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredMultiGroups.map((grp) => {
+                  const isSelected = selectedMultiGroup?.id === grp.id;
+                  const grpStatus = grp.status || 'PENDING';
+                  return (
+                    <div
+                      key={grp.id}
+                      onClick={() => {
+                        setSelectedMultiGroup(grp);
+                        setMultiActionError(null);
+                      }}
+                      className={`civic-card p-4 bg-white border cursor-pointer transition-all space-y-2.5 ${
+                        isSelected
+                          ? 'border-[#1A3B2B] ring-2 ring-[#1A3B2B]/15'
+                          : 'border-[#E5DFD5] hover:border-[#1A3B2B]/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#1A3B2B] bg-[#EBF3EE] px-2 py-0.5 rounded border border-[#CDE3D5]">
+                            {grp.groupReference}
+                          </span>
+                          <Badge
+                            variant={
+                              grpStatus === 'APPROVED'
+                                ? 'success'
+                                : grpStatus === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                          >
+                            {grpStatus}
+                          </Badge>
+                        </div>
+                        <span className="text-xs font-bold text-[#1C1917]">
+                          Est. ₹{grp.combinedEstimatedTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-[#1C1917]">{grp.eventName}</h4>
+                      <div className="text-xs text-[#615B52] flex flex-wrap gap-x-4 gap-y-1">
+                        <span>Applicant: <strong>{grp.requesterName}</strong></span>
+                        <span>Halls/Slots: <strong>{grp.items.length}</strong></span>
+                        {grp.combinedCapacity ? (
+                          <span>Combined Capacity: <strong>{grp.combinedCapacity}</strong></span>
+                        ) : null}
+                        <span>Attendees: <strong>{grp.expectedAttendees}</strong></span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4 h-fit">
+            {selectedMultiGroup ? (
+              <>
+                <div className="border-b border-[#E5DFD5] pb-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-[#1A3B2B]">
+                      {selectedMultiGroup.groupReference}
+                    </span>
+                    <Badge
+                      variant={
+                        selectedMultiGroup.status === 'APPROVED'
+                          ? 'success'
+                          : selectedMultiGroup.status === 'REJECTED'
+                          ? 'danger'
+                          : 'warning'
+                      }
+                    >
+                      {selectedMultiGroup.status || 'PENDING'}
+                    </Badge>
+                  </div>
+                  <h3 className="text-base font-bold text-[#1C1917]">
+                    {selectedMultiGroup.eventName}
+                  </h3>
+                  <p className="text-xs text-[#615B52]">
+                    {selectedMultiGroup.requesterName} &bull; {selectedMultiGroup.requesterEmail}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs bg-[#FBF9F5] p-3 rounded border border-[#E5DFD5]">
+                  <div>
+                    <span className="text-[#615B52] block">Combined Capacity</span>
+                    <strong>{selectedMultiGroup.combinedCapacity || '—'} guests</strong>
+                  </div>
+                  <div>
+                    <span className="text-[#615B52] block">Combined Est. Total</span>
+                    <strong className="text-[#1A3B2B]">
+                      ₹{selectedMultiGroup.combinedEstimatedTotal.toLocaleString('en-IN')}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-[#1C1917] uppercase tracking-wider">
+                    Requested Halls ({selectedMultiGroup.items.length})
+                  </h4>
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {selectedMultiGroup.items.map((item) => (
+                      <div
+                        key={item.bookingId}
+                        className="p-2.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] text-xs space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#1C1917]">{item.hallName}</span>
+                          <Badge
+                            variant={
+                              item.status === 'APPROVED'
+                                ? 'success'
+                                : item.status === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                            className="text-[10px]"
+                          >
+                            {item.status}
+                          </Badge>
+                        </div>
+                        <div className="text-[11px] text-[#615B52]">
+                          {item.bookingDate} &bull; {item.startTime}–{item.endTime} &bull; Ref:{' '}
+                          <span className="font-mono">{item.referenceNumber}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {multiActionError && (
+                  <div className="p-3 rounded bg-[#FEF3F2] border border-[#FECDCA] text-xs text-[#B42318]">
+                    {multiActionError}
+                  </div>
+                )}
+
+                {(selectedMultiGroup.status || 'PENDING') === 'PENDING' && (
+                  <div className="space-y-2.5 pt-2 border-t border-[#E5DFD5]">
+                    <textarea
+                      rows={2}
+                      value={multiDecisionNotes}
+                      onChange={(e) => setMultiDecisionNotes(e.target.value)}
+                      placeholder="Optional decision notes for this multi-hall group..."
+                      className="w-full px-2.5 py-1.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+                    />
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        isLoading={multiActionLoading}
+                        onClick={() => handleMultiGroupDecision('approve')}
+                        className="w-full gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Approve All Halls Atomically</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        isLoading={multiActionLoading}
+                        onClick={() => handleMultiGroupDecision('reject')}
+                        className="w-full gap-1.5 text-[#B42318] border-[#FECDCA] hover:bg-[#FEF3F2]"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Decline Group</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="py-10 text-center text-xs text-[#615B52]">
+                Select a multi-hall application to review all requested halls and approve atomically.
+              </div>
+            )}
+          </div>
+        </div>
       ) : statusFilter === 'RECURRING' ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-3">
@@ -1617,6 +2029,17 @@ export function RequestQueueClient({
                   </div>
                 )}
 
+                {selectedBooking.accessibilityRequest && (
+                  <div>
+                    <span className="text-[11px] text-[#1A3B2B] block font-semibold uppercase">
+                      Private Accessibility Accommodation Request
+                    </span>
+                    <p className="p-2.5 rounded bg-[#EBF3EE]/60 border border-[#CDE3D5] text-[#1C1917] mt-1">
+                      {selectedBooking.accessibilityRequest}
+                    </p>
+                  </div>
+                )}
+
                 {selectedBooking.decisionNotes && (
                   <div>
                     <span className="text-[11px] text-[#8A8275] block font-semibold uppercase">
@@ -1629,38 +2052,174 @@ export function RequestQueueClient({
                 )}
 
                 {selectedDocs.length > 0 && (
-                  <div>
-                    <span className="text-[11px] text-[#8A8275] block font-semibold uppercase mb-1">
+                  <div className="space-y-2">
+                    <span className="text-[11px] text-[#8A8275] block font-semibold uppercase">
                       Supporting Documents ({selectedDocs.length})
                     </span>
-                    <ul className="space-y-1">
-                      {selectedDocs.map((doc) => (
-                        <li key={doc.id}>
-                          <a
-                            href={`/api/bookings/documents?bookingId=${encodeURIComponent(selectedBooking.id)}&path=${encodeURIComponent(doc.path)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center justify-between gap-2 p-2 rounded bg-[#FBF9F5] border border-[#E5DFD5] hover:border-[#1A3B2B] text-xs text-[#1A3B2B] font-medium"
+                    {docVerifyError && (
+                      <div className="p-2 rounded bg-[#FEF3F2] border border-[#FECDCA] text-[11px] text-[#B42318]">
+                        {docVerifyError}
+                      </div>
+                    )}
+                    <ul className="space-y-2">
+                      {selectedDocs.map((doc) => {
+                        const vStatus = doc.verificationStatus || 'PENDING_REVIEW';
+                        return (
+                          <li
+                            key={doc.id}
+                            className="p-2.5 rounded bg-[#FBF9F5] border border-[#E5DFD5] space-y-2 text-xs"
                           >
-                            <span className="truncate flex items-center gap-1.5">
-                              <FileText className="w-3.5 h-3.5 shrink-0" />
-                              {doc.name}
-                            </span>
-                            <span className="text-[10px] text-[#615B52] shrink-0">Download</span>
-                          </a>
-                        </li>
-                      ))}
+                            <div className="flex items-center justify-between gap-2">
+                              <a
+                                href={`/api/bookings/documents?bookingId=${encodeURIComponent(selectedBooking.id)}&path=${encodeURIComponent(doc.path)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="truncate flex items-center gap-1.5 text-[#1A3B2B] font-semibold hover:underline"
+                              >
+                                <FileText className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{doc.name}</span>
+                              </a>
+                              <Badge
+                                variant={
+                                  vStatus === 'VERIFIED'
+                                    ? 'success'
+                                    : vStatus === 'REJECTED_REPLACEMENT_REQUIRED'
+                                    ? 'danger'
+                                    : 'warning'
+                                }
+                                className="text-[10px] shrink-0"
+                              >
+                                {vStatus === 'VERIFIED'
+                                  ? 'Verified'
+                                  : vStatus === 'REJECTED_REPLACEMENT_REQUIRED'
+                                  ? 'Replacement Required'
+                                  : 'Pending Review'}
+                              </Badge>
+                            </div>
+                            {doc.requirementLabel && (
+                              <div className="text-[11px] text-[#615B52]">
+                                Type: <strong>{doc.requirementLabel}</strong>
+                              </div>
+                            )}
+                            {doc.rejectionReason && (
+                              <div className="text-[11px] text-[#B42318]">
+                                Reason: {doc.rejectionReason}
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={docRejectReasons[doc.id] || ''}
+                                onChange={(e) =>
+                                  setDocRejectReasons((prev) => ({
+                                    ...prev,
+                                    [doc.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Reason if rejecting..."
+                                className="flex-1 min-w-[140px] h-7 px-2 rounded border border-[#E5DFD5] bg-white text-[11px]"
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                isLoading={docVerifyLoadingId === doc.id}
+                                onClick={() =>
+                                  handleVerifyDocument(selectedBooking.id, doc.id, 'VERIFIED')
+                                }
+                                className="h-7 px-2 text-[11px] text-[#1A3B2B] border-[#CDE3D5]"
+                              >
+                                Approve Doc
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                isLoading={docVerifyLoadingId === doc.id}
+                                onClick={() =>
+                                  handleVerifyDocument(
+                                    selectedBooking.id,
+                                    doc.id,
+                                    'REJECTED_REPLACEMENT_REQUIRED'
+                                  )
+                                }
+                                className="h-7 px-2 text-[11px] text-[#B42318] border-[#FECDCA]"
+                              >
+                                Request Replacement
+                              </Button>
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}
               </div>
 
-              <div className="border-t border-[#E5DFD5] pt-4 space-y-2">
+              <div className="border-t border-[#E5DFD5] pt-4 space-y-3">
                 <span className="text-[11px] font-bold text-[#8A8275] uppercase tracking-wider block">
                   Administrative Action
                 </span>
 
-                {selectedBooking.status === 'PENDING' ? (
+                {workflowState && (
+                  <ApprovalProgressTimeline progress={workflowState.progress} />
+                )}
+
+                {workflowError && (
+                  <div className="p-2.5 rounded bg-[#FEF3F2] border border-[#FECDCA] text-xs text-[#B42318]">
+                    {workflowError}
+                  </div>
+                )}
+
+                {selectedBooking.status === 'PENDING' &&
+                workflowState &&
+                workflowState.progress.totalStages > 1 ? (
+                  <div className="space-y-2 p-3 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5]">
+                    <div className="text-xs font-semibold text-[#1C1917]">
+                      Stage {workflowState.progress.currentStageOrder}:{' '}
+                      {workflowState.currentStage?.name || 'Review'}
+                    </div>
+                    {workflowState.canCurrentUserReview ? (
+                      <>
+                        <textarea
+                          rows={2}
+                          value={workflowNotes}
+                          onChange={(e) => setWorkflowNotes(e.target.value)}
+                          placeholder="Add stage review decision notes..."
+                          className="w-full px-2.5 py-1.5 rounded border border-[#E5DFD5] bg-white text-xs"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            isLoading={workflowLoading}
+                            onClick={() => handleStageReview('APPROVED')}
+                            className="text-xs gap-1.5"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve Stage</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            isLoading={workflowLoading}
+                            onClick={() => handleStageReview('REJECTED')}
+                            className="text-xs gap-1.5"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Decline</span>
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-[11px] text-[#92400E]">
+                        This stage is assigned to another authorized reviewer.
+                      </p>
+                    )}
+                  </div>
+                ) : selectedBooking.status === 'PENDING' ? (
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <Button

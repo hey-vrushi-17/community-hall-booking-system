@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { getAdminSession } from '@/lib/auth/admin-auth';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { getBookingById } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
 import { getPaymentForBooking, recordProviderRefund } from '@/lib/services/payment-store';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
+import { isRazorpayConfigured, issueRazorpayRefund } from '@/lib/services/razorpay-service';
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getAdminSession();
+    const session = await requireAdminOnly();
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json(
         { error: 'Unauthorized: Administrator permissions required.' },
@@ -19,10 +20,11 @@ export async function POST(
       );
     }
 
+    const razorpayReady = isRazorpayConfigured();
     const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
-    if (!stripeKey) {
+    if (!razorpayReady && !stripeKey) {
       return NextResponse.json(
-        { error: 'Payment provider is not configured (STRIPE_SECRET_KEY missing).' },
+        { error: 'Payment provider is not configured (RAZORPAY_KEY_SECRET or STRIPE_SECRET_KEY missing).' },
         { status: 503 }
       );
     }
@@ -59,25 +61,44 @@ export async function POST(
       );
     }
 
-    const stripe = new Stripe(stripeKey);
-    const refund = await stripe.refunds.create({
-      payment_intent: payment.providerPaymentIntentId,
-      amount: Math.round(refundAmount * 100),
-      reason: 'requested_by_customer',
-      metadata: {
-        bookingId: booking.id,
-        bookingReference: booking.referenceNumber,
-        adminReason: reason,
-      },
-    });
+    let refundId = '';
+    const provider: 'razorpay' | 'stripe' =
+      payment.provider === 'razorpay' || (razorpayReady && !stripeKey) ? 'razorpay' : 'stripe';
+
+    if (provider === 'razorpay') {
+      const rzpRefund = await issueRazorpayRefund({
+        paymentId: payment.providerPaymentIntentId,
+        amountPaise: Math.round(refundAmount * 100),
+        notes: {
+          bookingId: booking.id,
+          bookingReference: booking.referenceNumber,
+          adminReason: reason,
+        },
+      });
+      refundId = rzpRefund.id;
+    } else {
+      const stripe = new Stripe(stripeKey!);
+      const refund = await stripe.refunds.create({
+        payment_intent: payment.providerPaymentIntentId,
+        amount: Math.round(refundAmount * 100),
+        reason: 'requested_by_customer',
+        metadata: {
+          bookingId: booking.id,
+          bookingReference: booking.referenceNumber,
+          adminReason: reason,
+        },
+      });
+      refundId = refund.id;
+    }
 
     const updatedPayment = await recordProviderRefund({
       booking,
       hall,
       refundAmount,
-      refundId: refund.id,
+      refundId,
       reason,
       actorEmail: session.user.email,
+      provider,
     });
 
     await sendBookingReceiptEmail(
@@ -90,7 +111,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       payment: updatedPayment,
-      refundId: refund.id,
+      refundId,
       message: `Refund of ₹${refundAmount.toLocaleString('en-IN')} processed for ${booking.referenceNumber}.`,
     });
   } catch (err: unknown) {

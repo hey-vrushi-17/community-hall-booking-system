@@ -17,6 +17,9 @@ import {
   X,
   ExternalLink,
   KeyRound,
+  Images,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { Hall, VenueAccessInstructions, VenueAccessibilityDetails } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -45,13 +48,19 @@ interface HallFormData {
   openTime: string;
   closeTime: string;
   operatingDays: string;
+  setupBufferMinutes: number;
+  cleaningBufferMinutes: number;
+  latitude: string;
+  longitude: string;
   featured: boolean;
   accessibility: VenueAccessibilityDetails;
 }
 
 const defaultAccessibility: VenueAccessibilityDetails = {
-  entrances: { available: true, summary: 'Step-free main entrance with ramp and wide doors.' },
-  restrooms: { available: true, summary: 'Wheelchair-accessible ground-floor restroom.' },
+  entrances: { available: true, summary: 'Step-free main entrance with wide doorway clearance.' },
+  ramps: { available: true, summary: 'Permanent graded access ramp with handrails.' },
+  restrooms: { available: true, summary: 'Wheelchair-accessible ground-floor toilet with grab bars.' },
+  lifts: { available: false, summary: 'Single-level ground floor venue.' },
   parking: { available: true, summary: 'Reserved accessible parking bays near main entry.' },
   seating: { available: true, summary: 'Dedicated wheelchair spaces with companion seating.' },
   assistance: { available: true, summary: 'On-site staff mobility assistance available on request.' },
@@ -73,6 +82,10 @@ const defaultFormData: HallFormData = {
   openTime: '08:00',
   closeTime: '22:00',
   operatingDays: 'Monday through Sunday',
+  setupBufferMinutes: 0,
+  cleaningBufferMinutes: 0,
+  latitude: '',
+  longitude: '',
   featured: false,
   accessibility: defaultAccessibility,
 };
@@ -87,6 +100,94 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
   const [formData, setFormData] = React.useState<HallFormData>(defaultFormData);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  // Media & Floor Plan Manager state
+  const [mediaTarget, setMediaTarget] = React.useState<Hall | null>(null);
+  const [mediaType, setMediaType] = React.useState<'GALLERY' | 'PANORAMA' | 'FLOOR_PLAN'>('GALLERY');
+  const [mediaUrlInput, setMediaUrlInput] = React.useState('');
+  const [mediaAltInput, setMediaAltInput] = React.useState('');
+  const [mediaFile, setMediaFile] = React.useState<File | null>(null);
+  const [mediaBusy, setMediaBusy] = React.useState(false);
+  const [mediaError, setMediaError] = React.useState<string | null>(null);
+
+  const handleUploadMedia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mediaTarget || mediaBusy) return;
+    setMediaBusy(true);
+    setMediaError(null);
+    try {
+      let res: Response;
+      if (mediaFile) {
+        const fd = new FormData();
+        fd.append('file', mediaFile);
+        fd.append('mediaType', mediaType);
+        if (mediaAltInput.trim()) {
+          fd.append('alt', mediaAltInput.trim());
+          fd.append('label', mediaAltInput.trim());
+        }
+        res = await fetch(`/api/admin/halls/${encodeURIComponent(mediaTarget.id)}/media`, {
+          method: 'POST',
+          body: fd,
+        });
+      } else {
+        res = await fetch(`/api/admin/halls/${encodeURIComponent(mediaTarget.id)}/media`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mediaType,
+            url: mediaUrlInput.trim(),
+            alt: mediaAltInput.trim() || undefined,
+            label: mediaAltInput.trim() || undefined,
+          }),
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setMediaError(data?.error || 'Failed to save hall media.');
+        return;
+      }
+      if (data.hall) {
+        setMediaTarget(data.hall);
+        setHalls((prev) => prev.map((h) => (h.id === data.hall.id ? data.hall : h)));
+      }
+      setMediaFile(null);
+      setMediaUrlInput('');
+      setMediaAltInput('');
+    } catch {
+      setMediaError('Network error while uploading media.');
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
+  const handleDeleteMedia = async (
+    type: 'GALLERY' | 'PANORAMA' | 'FLOOR_PLAN',
+    url: string
+  ) => {
+    if (!mediaTarget || mediaBusy) return;
+    setMediaBusy(true);
+    setMediaError(null);
+    try {
+      const res = await fetch(`/api/admin/halls/${encodeURIComponent(mediaTarget.id)}/media`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaType: type, url }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMediaError(data?.error || 'Failed to remove media.');
+        return;
+      }
+      if (data.hall) {
+        setMediaTarget(data.hall);
+        setHalls((prev) => prev.map((h) => (h.id === data.hall.id ? data.hall : h)));
+      }
+    } catch {
+      setMediaError('Network error while removing media.');
+    } finally {
+      setMediaBusy(false);
+    }
+  };
 
   const [archiveTarget, setArchiveTarget] = React.useState<Hall | null>(null);
   const [archiving, setArchiving] = React.useState(false);
@@ -209,6 +310,10 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
       openTime: hall.operatingHours?.open || '08:00',
       closeTime: hall.operatingHours?.close || '22:00',
       operatingDays: hall.operatingHours?.days || 'Monday through Sunday',
+      setupBufferMinutes: hall.setupBufferMinutes ?? 0,
+      cleaningBufferMinutes: hall.cleaningBufferMinutes ?? 0,
+      latitude: typeof hall.latitude === 'number' ? String(hall.latitude) : '',
+      longitude: typeof hall.longitude === 'number' ? String(hall.longitude) : '',
       featured: Boolean(hall.featured),
       accessibility: getEffectiveHallAccessibility(hall),
     });
@@ -241,6 +346,8 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
         location: formData.location.trim(),
         address: formData.address.trim(),
         neighborhood: formData.neighborhood.trim(),
+        latitude: formData.latitude.trim() ? Number(formData.latitude) : null,
+        longitude: formData.longitude.trim() ? Number(formData.longitude) : null,
         amenities: amenitiesList,
         rulesAndPolicies: rulesList,
         featured: formData.featured,
@@ -252,6 +359,8 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
           close: formData.closeTime,
           days: formData.operatingDays,
         },
+        setupBufferMinutes: Number(formData.setupBufferMinutes) || 0,
+        cleaningBufferMinutes: Number(formData.cleaningBufferMinutes) || 0,
         accessibility: formData.accessibility,
       };
 
@@ -563,6 +672,22 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => {
+                        setMediaTarget(hall);
+                        setMediaError(null);
+                        setMediaFile(null);
+                        setMediaUrlInput('');
+                      }}
+                      className="h-8 text-xs flex items-center gap-1 text-[#18283E] border-[#CBD9EA] bg-white hover:bg-[#EDF3FA]"
+                      title="Upload gallery photos, 360° panoramas, and floor plans"
+                    >
+                      <Images className="w-3 h-3" />
+                      Media
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => openAccessModal(hall)}
                       className="h-8 text-xs flex items-center gap-1 text-[#1A3B2B] border-[#C6DFCE] bg-white hover:bg-[#EBF3EE]"
                       title="Configure arrival details, entry instructions, setup times, and staff contact"
@@ -723,6 +848,54 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#1C1917]">
+                    Setup Buffer (minutes before booking)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    step={5}
+                    value={formData.setupBufferMinutes}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        setupBufferMinutes: Math.max(0, Math.min(240, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="w-full text-xs p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded"
+                  />
+                  <p className="text-[11px] text-[#615B52]">
+                    Automatically blocks this many minutes before each approved event for setup.
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#1C1917]">
+                    Cleaning Buffer (minutes after booking)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    step={5}
+                    value={formData.cleaningBufferMinutes}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        cleaningBufferMinutes: Math.max(0, Math.min(240, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="w-full text-xs p-2.5 bg-[#FBF9F5] border border-[#E5DFD5] rounded"
+                  />
+                  <p className="text-[11px] text-[#615B52]">
+                    Automatically blocks this many minutes after each approved event for cleaning.
+                  </p>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-[#1C1917]">Location / Area *</label>
@@ -758,6 +931,65 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                 </div>
               </div>
 
+              {/* Coordinates & Live Map Preview */}
+              <div className="p-3.5 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5] space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#1C1917] flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#C85A32]" />
+                    Map Coordinates &amp; Location Preview
+                  </span>
+                  <span className="text-[11px] text-[#615B52]">
+                    Optional decimal coordinates (e.g., 12.9716, 77.5946)
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      Latitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-90}
+                      max={90}
+                      value={formData.latitude}
+                      onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+                      placeholder="12.9716"
+                      className="w-full text-xs p-2 bg-white border border-[#E5DFD5] rounded"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#47433E] mb-1">
+                      Longitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-180}
+                      max={180}
+                      value={formData.longitude}
+                      onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+                      placeholder="77.5946"
+                      className="w-full text-xs p-2 bg-white border border-[#E5DFD5] rounded"
+                    />
+                  </div>
+                </div>
+                {(formData.address.trim() || (formData.latitude.trim() && formData.longitude.trim())) && (
+                  <div className="rounded border border-[#E5DFD5] overflow-hidden bg-white">
+                    <iframe
+                      title="Admin hall map location preview"
+                      className="w-full h-40 border-0"
+                      loading="lazy"
+                      src={`https://maps.google.com/maps?q=${encodeURIComponent(
+                        formData.latitude.trim() && formData.longitude.trim()
+                          ? `${formData.latitude.trim()},${formData.longitude.trim()}`
+                          : `${formData.name || 'Hall'}, ${formData.address}`
+                      )}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[#1C1917]">
                   Amenities (comma-separated)
@@ -776,7 +1008,10 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                 </label>
                 <div className="grid grid-cols-1 gap-2.5">
                   {ACCESSIBILITY_NEED_OPTIONS.map((opt) => {
-                    const feat = formData.accessibility[opt.key];
+                    const feat = formData.accessibility[opt.key] || {
+                      available: false,
+                      summary: '',
+                    };
                     return (
                       <div
                         key={opt.key}
@@ -1149,6 +1384,187 @@ export function HallManagementClient({ initialHalls }: HallManagementClientProps
                 {accessError || 'Unable to load venue access instructions.'}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Hall Media, 360° Panorama & Floor Plan Manager Modal */}
+      {mediaTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Manage media for ${mediaTarget.name}`}
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl border border-[#E5DFD5] shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-5 border-b border-[#E5DFD5] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                  <Images className="w-4 h-4 text-[#1A3B2B]" />
+                  Media, 360° Panoramas &amp; Floor Plan
+                </h3>
+                <p className="text-xs text-[#615B52]">{mediaTarget.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMediaTarget(null)}
+                className="p-1.5 rounded-md hover:bg-[#F3EFE8] text-[#615B52]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 text-xs">
+              {mediaError && (
+                <div className="p-3 rounded bg-[#FEF3F2] border border-[#FECDCA] text-[#B42318]">
+                  {mediaError}
+                </div>
+              )}
+
+              <form onSubmit={handleUploadMedia} className="p-4 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5] space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">Asset Type</label>
+                    <select
+                      value={mediaType}
+                      onChange={(e) =>
+                        setMediaType(e.target.value as 'GALLERY' | 'PANORAMA' | 'FLOOR_PLAN')
+                      }
+                      className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white"
+                    >
+                      <option value="GALLERY">Gallery Photograph</option>
+                      <option value="PANORAMA">360° Panoramic Image</option>
+                      <option value="FLOOR_PLAN">Floor Plan Image</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">
+                      Caption / Label (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={mediaAltInput}
+                      onChange={(e) => setMediaAltInput(e.target.value)}
+                      placeholder="e.g., Main Auditorium Stage View"
+                      className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">
+                      Upload Image to Supabase Storage (JPG/PNG/WEBP, max 10MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[#1C1917] mb-1">
+                      Or Paste Image URL
+                    </label>
+                    <input
+                      type="url"
+                      value={mediaUrlInput}
+                      onChange={(e) => setMediaUrlInput(e.target.value)}
+                      placeholder="https://..."
+                      disabled={Boolean(mediaFile)}
+                      className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-white disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={mediaBusy || (!mediaFile && !mediaUrlInput.trim())}
+                    className="bg-[#1A3B2B] hover:bg-[#132B20] text-white text-xs gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{mediaBusy ? 'Uploading...' : 'Upload & Save Asset'}</span>
+                  </Button>
+                </div>
+              </form>
+
+              {/* Current Assets */}
+              <div className="space-y-3">
+                <h4 className="font-bold text-[#1C1917]">
+                  Gallery Photos ({mediaTarget.images?.length || 0})
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {(mediaTarget.images || []).map((img) => (
+                    <div
+                      key={img.url}
+                      className="rounded border border-[#E5DFD5] overflow-hidden bg-[#FBF9F5]"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={img.url} alt={img.alt} className="w-full h-24 object-cover" />
+                      <div className="p-1.5 flex items-center justify-between gap-1">
+                        <span className="truncate text-[10px] text-[#615B52]">{img.alt}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMedia('GALLERY', img.url)}
+                          className="text-[#B42318] p-1 hover:bg-[#FEF3F2] rounded"
+                          aria-label="Remove photo"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <h4 className="font-bold text-[#1C1917] pt-2">
+                  360° Panoramic Views ({mediaTarget.panoramicImages?.length || 0})
+                </h4>
+                {(mediaTarget.panoramicImages || []).length === 0 ? (
+                  <p className="text-[#615B52]">No 360° panoramas uploaded yet (standard gallery is shown).</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(mediaTarget.panoramicImages || []).map((p) => (
+                      <div
+                        key={p.url}
+                        className="p-2 rounded border border-[#E5DFD5] flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate font-medium">{p.label || p.alt}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMedia('PANORAMA', p.url)}
+                          className="text-[#B42318] text-[11px] font-semibold hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <h4 className="font-bold text-[#1C1917] pt-2">Custom Floor Plan</h4>
+                {mediaTarget.floorPlanUrl ? (
+                  <div className="p-2 rounded border border-[#E5DFD5] flex items-center justify-between gap-2">
+                    <span className="truncate text-[#1A3B2B] font-medium">
+                      {mediaTarget.floorPlanUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMedia('FLOOR_PLAN', mediaTarget.floorPlanUrl || '')}
+                      className="text-[#B42318] text-[11px] font-semibold hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[#615B52]">
+                    Using interactive architectural floor plan zones (Seating, Stage, Entrance, Kitchen, Parking).
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -16,10 +16,21 @@ import {
   ArrowUpDown,
   Users,
   Share2,
+  Map as MapIcon,
+  List,
+  LocateFixed,
 } from 'lucide-react';
 import { AccessibilityNeedKey, Hall } from '@/types';
 import { HallCard } from './hall-card';
 import { HallCompareModal } from './hall-compare-modal';
+import { HallMapDiscovery } from './hall-map-discovery';
+import {
+  calculateDistanceKm,
+  GeoPoint,
+  getEffectiveHallCoordinates,
+  KNOWN_LOCATION_ANCHORS,
+  resolveLocationQueryCoordinates,
+} from '@/lib/utils/geo';
 import { Button } from '@/components/ui/button';
 import { getDistrictOptions, getDistrictDisplayLabel, matchesDistrictFilter } from '@/lib/utils/districts';
 import {
@@ -101,6 +112,11 @@ export function HallFilterView({
   const [accessibleOnly, setAccessibleOnly] = React.useState<boolean>(initialAccessibleOnly);
   const [selectedAccessibilityNeeds, setSelectedAccessibilityNeeds] =
     React.useState<AccessibilityNeedKey[]>(initialAccessibilityNeeds);
+  const [viewMode, setViewMode] = React.useState<'LIST' | 'MAP'>('LIST');
+  const [locationInput, setLocationInput] = React.useState('');
+  const [geoCoords, setGeoCoords] = React.useState<GeoPoint | null>(null);
+  const [geoError, setGeoError] = React.useState<string | null>(null);
+  const [maxDistanceKm, setMaxDistanceKm] = React.useState<number>(0);
   const [sortBy, setSortBy] = React.useState<HallSortOption>(
     (['recommended', 'price_asc', 'price_desc', 'capacity_desc', 'capacity_asc', 'availability'].includes(
       initialSort
@@ -122,11 +138,15 @@ export function HallFilterView({
   const { user: signedInUser } = useSupabaseUser();
 
   React.useEffect(() => {
-    if (!signedInUser) {
-      setFavoriteIds([]);
-      return;
-    }
     let active = true;
+    if (!signedInUser) {
+      Promise.resolve().then(() => {
+        if (active) setFavoriteIds([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
     fetch('/api/favorites?idsOnly=true', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -217,7 +237,7 @@ export function HallFilterView({
 
   React.useEffect(() => {
     if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
-      handleDateChange(initialDate);
+      Promise.resolve().then(() => handleDateChange(initialDate));
     }
   }, [initialDate, handleDateChange]);
 
@@ -248,6 +268,36 @@ export function HallFilterView({
     );
   };
 
+  const referencePoint = React.useMemo<GeoPoint | null>(() => {
+    if (geoCoords) return geoCoords;
+    if (locationInput.trim()) {
+      return resolveLocationQueryCoordinates(locationInput);
+    }
+    if (selectedNeighborhood && selectedNeighborhood !== 'all') {
+      return resolveLocationQueryCoordinates(selectedNeighborhood);
+    }
+    return null;
+  }, [geoCoords, locationInput, selectedNeighborhood]);
+
+  const handleUseMyLocation = () => {
+    setGeoError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoError('Browser location is not supported on this device.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeoCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationInput('My Current Location');
+        if (maxDistanceKm === 0) setMaxDistanceKm(25);
+      },
+      () => {
+        setGeoError('Location permission denied or unavailable. Select a city/district instead.');
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  };
+
   const resetFilters = () => {
     setSearch('');
     setCapacityRange('all');
@@ -260,6 +310,10 @@ export function HallFilterView({
     setSelectedDate('');
     setDateAvailability(null);
     setDateError(null);
+    setLocationInput('');
+    setGeoCoords(null);
+    setGeoError(null);
+    setMaxDistanceKm(0);
   };
 
   React.useEffect(() => {
@@ -357,6 +411,13 @@ export function HallFilterView({
         }
       }
 
+      if (referencePoint && maxDistanceKm > 0) {
+        const dist = calculateDistanceKm(referencePoint, getEffectiveHallCoordinates(hall));
+        if (dist > maxDistanceKm) {
+          return false;
+        }
+      }
+
       if (selectedDate && dateAvailability) {
         const info = dateAvailability[hall.id];
         if (!info || !info.hasAvailability) {
@@ -411,6 +472,8 @@ export function HallFilterView({
     accessibleOnly,
     selectedAccessibilityNeeds,
     selectedAmenities,
+    referencePoint,
+    maxDistanceKm,
     selectedDate,
     dateAvailability,
     sortBy,
@@ -706,10 +769,95 @@ export function HallFilterView({
             </button>
           </div>
         )}
+
+        {/* Location Search, Distance Filter & Map/List View Switcher */}
+        <div className="pt-3 border-t border-[#E5DFD5] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative min-w-[200px] flex-1 max-w-xs">
+              <MapPin className="w-3.5 h-3.5 text-[#C85A32] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                list="hall-location-anchors"
+                type="text"
+                value={locationInput}
+                onChange={(e) => {
+                  setGeoCoords(null);
+                  setGeoError(null);
+                  setLocationInput(e.target.value);
+                }}
+                placeholder="Search by city or area..."
+                aria-label="Search by location"
+                className="w-full h-9 pl-8 pr-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              />
+              <datalist id="hall-location-anchors">
+                {KNOWN_LOCATION_ANCHORS.map((a) => (
+                  <option key={a.label} value={a.label} />
+                ))}
+              </datalist>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleUseMyLocation}
+              className="h-9 text-xs gap-1.5"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-[#1A3B2B]" />
+              <span>Use My Location</span>
+            </Button>
+
+            {referencePoint && (
+              <select
+                aria-label="Filter by maximum distance"
+                value={maxDistanceKm}
+                onChange={(e) => setMaxDistanceKm(Number(e.target.value))}
+                className="h-9 px-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] text-xs"
+              >
+                <option value={0}>Any distance</option>
+                <option value={5}>Within 5 km</option>
+                <option value={10}>Within 10 km</option>
+                <option value={25}>Within 25 km</option>
+                <option value={50}>Within 50 km</option>
+              </select>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 self-start lg:self-auto">
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'LIST' ? 'primary' : 'outline'}
+              onClick={() => setViewMode('LIST')}
+              className="h-9 text-xs gap-1.5"
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List View</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'MAP' ? 'primary' : 'outline'}
+              onClick={() => setViewMode('MAP')}
+              className="h-9 text-xs gap-1.5"
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Map View</span>
+            </Button>
+          </div>
+        </div>
+        {geoError && <p className="text-xs text-[#B42318]">{geoError}</p>}
       </div>
 
-      {/* Hall Grid */}
-      {filteredHalls.length > 0 ? (
+      {/* Hall Map or List Grid */}
+      {viewMode === 'MAP' ? (
+        <HallMapDiscovery
+          halls={filteredHalls}
+          referencePoint={referencePoint}
+          availabilityByHallId={dateAvailability || undefined}
+          selectedDate={selectedDate || undefined}
+          onSwitchToList={() => setViewMode('LIST')}
+        />
+      ) : filteredHalls.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredHalls.map((hall) => (
             <HallCard

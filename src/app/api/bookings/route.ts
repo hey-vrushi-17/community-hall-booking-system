@@ -12,6 +12,7 @@ import {
   getBookingHistoryForTracking,
   findDuplicateUserBookings,
 } from '@/lib/services/booking-store';
+import { listEventDocumentRequirements } from '@/lib/services/document-verification-service';
 import { checkSlotAvailability } from '@/lib/services/availability-service';
 import { DatabaseSetupError, getHallById } from '@/lib/services/hall-service';
 import { createClient } from '@/lib/supabase/server';
@@ -54,6 +55,8 @@ function redactBookingForPublicLookup(booking: Booking): Booking {
     ...booking,
     requesterEmail: maskEmail(booking.requesterEmail),
     requesterPhone: maskPhone(booking.requesterPhone),
+    accessibilityRequest: null,
+    specialRequests: null,
   };
 }
 
@@ -226,6 +229,20 @@ export async function POST(request: NextRequest) {
             })),
           },
           { status: 409 }
+        );
+      }
+    }
+
+    if (isSupabaseConfigured()) {
+      const eventRequirements = await listEventDocumentRequirements(data.eventType);
+      const mandatoryDocs = eventRequirements.filter((r) => r.isRequired);
+      if (mandatoryDocs.length > 0 && (!data.documents || data.documents.length < mandatoryDocs.length)) {
+        const missingNames = mandatoryDocs.map((m) => m.documentName).join(', ');
+        return NextResponse.json(
+          {
+            error: `Please upload the required document(s) for ${data.eventType}: ${missingNames}.`,
+          },
+          { status: 422 }
         );
       }
     }

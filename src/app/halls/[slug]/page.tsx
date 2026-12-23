@@ -20,6 +20,7 @@ import {
 import { Suspense } from 'react';
 import { DatabaseSetupError, getAllHallsSafe, getHallBySlug } from '@/lib/services/hall-service';
 import { HallDetailsInteractive } from '@/components/halls/hall-details-interactive';
+import { HallInteractivePreview } from '@/components/halls/hall-interactive-preview';
 import { HallReviewsSection } from '@/components/halls/hall-reviews-section';
 import { VenuePoliciesCard } from '@/components/halls/venue-policies-card';
 import { DataSourceIndicator } from '@/components/ui/datasource-indicator';
@@ -168,19 +169,7 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
           </div>
         </div>
 
-        <div className="relative aspect-16/9 md:aspect-21/9 w-full rounded-lg overflow-hidden border border-[#E5DFD5] bg-[#EAE4DB]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={primaryImage.url}
-            alt={primaryImage.alt || hall.name}
-            className="w-full h-full object-cover"
-          />
-          {primaryImage.credit && (
-            <div className="absolute bottom-2 right-2 text-[10px] text-white/80 bg-black/40 px-2 py-0.5 rounded backdrop-blur-xs">
-              Photo: {primaryImage.credit}
-            </div>
-          )}
-        </div>
+        <HallInteractivePreview hall={hall} />
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="civic-card p-4 bg-white text-center">
@@ -298,6 +287,7 @@ async function HallDetailContent({ params, searchParams }: PageProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 {ACCESSIBILITY_NEED_OPTIONS.map((opt) => {
                   const feature = accessibilityDetails[opt.key];
+                  if (!feature) return null;
                   return (
                     <div
                       key={opt.key}

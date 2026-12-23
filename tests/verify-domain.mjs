@@ -34,6 +34,24 @@ import {
   approveRecurringSeries,
 } from '../src/lib/services/recurring-booking-store';
 import {
+  createMultiBookingApplication,
+  approveMultiBookingGroupAtomically,
+  listMultiBookingGroupsForUser,
+} from '../src/lib/services/multi-booking-store';
+import {
+  listEventDocumentRequirements,
+  saveEventDocumentRequirements,
+  getBookingDocumentsWithStatus,
+  verifyBookingDocument,
+  attachReplacementDocument,
+} from '../src/lib/services/document-verification-service';
+import {
+  saveApprovalWorkflowStages,
+  getBookingApprovalProgress,
+  reviewBookingStage,
+  listPendingReviewsForReviewer,
+} from '../src/lib/services/approval-workflow-service';
+import {
   createBookingAmendmentRequest,
   approveBookingAmendment,
   rejectBookingAmendment,
@@ -1574,6 +1592,414 @@ async function runVerification() {
       adminOutbox?.recipientEmail === 'vrushijain1008@gmail.com' &&
       adminOutbox?.replyToEmail === 'rohan.desai@civic.example',
     'Admin new-request notice targets admin inbox with customer email as Reply-To in outbox'
+  );
+
+  // 28. Verify Automatic Booking Buffer Management
+  const bufferHall = await createHall({
+    name: 'Buffer Managed Civic Hall',
+    description: 'Community hall configured with 30-minute setup and cleaning buffers.',
+    capacity: 150,
+    hourlyRate: 600,
+    location: 'Jayanagar',
+    address: '4th Block, Jayanagar, Bengaluru',
+    neighborhood: 'Bengaluru Urban',
+    setupBufferMinutes: 30,
+    cleaningBufferMinutes: 30,
+  });
+
+  const bufferCoreBooking = await createBookingRequest({
+    hallId: bufferHall.id,
+    userId: 'buffer-user-1',
+    requesterName: 'Ananya Kulkarni',
+    requesterEmail: 'ananya.kulkarni@civic.example',
+    requesterPhone: '9845099111',
+    eventName: 'Morning Civic Assembly',
+    eventType: 'Community Meeting',
+    expectedAttendees: 80,
+    bookingDate: '2027-12-10',
+    startTime: '10:00',
+    endTime: '12:00',
+  });
+  const bufferApproveRes = await approveBookingWithConcurrencyCheck(
+    bufferCoreBooking.id,
+    'admin@civicspaces.local',
+    'Approved with 30m buffers'
+  );
+  assert(
+    bufferApproveRes.success === true,
+    'Core 10:00-12:00 booking approves on hall with 30m setup/cleaning buffers'
+  );
+
+  const overlapAfterBuffer = await checkSlotAvailability(
+    bufferHall.id,
+    new Date('2027-12-10T12:15:00+05:30'),
+    new Date('2027-12-10T13:30:00+05:30')
+  );
+  const overlapBeforeBuffer = await checkSlotAvailability(
+    bufferHall.id,
+    new Date('2027-12-10T08:30:00+05:30'),
+    new Date('2027-12-10T09:45:00+05:30')
+  );
+  const clearAfterBuffer = await checkSlotAvailability(
+    bufferHall.id,
+    new Date('2027-12-10T12:30:00+05:30'),
+    new Date('2027-12-10T14:00:00+05:30')
+  );
+  assert(
+    overlapAfterBuffer.isAvailable === false &&
+      overlapBeforeBuffer.isAvailable === false &&
+      clearAfterBuffer.isAvailable === true,
+    '10:00-12:00 booking with 30m buffers blocks 09:30-12:30 and permits 12:30-14:00'
+  );
+
+  const bufferDaySlots = await getDaySchedule(bufferHall.id, '2027-12-10');
+  const slot09 = bufferDaySlots.find((s) => s.startTime === '09:00');
+  const slot10 = bufferDaySlots.find((s) => s.startTime === '10:00');
+  const slot12 = bufferDaySlots.find((s) => s.startTime === '12:00');
+  const slot13 = bufferDaySlots.find((s) => s.startTime === '13:00');
+  assert(
+    slot09?.conflictReason === 'BUFFER_PERIOD' &&
+      slot10?.conflictReason === 'APPROVED_BOOKING' &&
+      slot12?.conflictReason === 'BUFFER_PERIOD' &&
+      slot13?.isAvailable === true,
+    'Availability calendar marks 09:00-10:00 and 12:00-13:00 as BUFFER_PERIOD'
+  );
+
+  const bufferPendingConflict = await createBookingRequest({
+    hallId: bufferHall.id,
+    userId: 'buffer-user-2',
+    requesterName: 'Vikram Joshi',
+    requesterEmail: 'vikram.joshi@civic.example',
+    requesterPhone: '9845099222',
+    eventName: 'Afternoon Workshop',
+    eventType: 'Workshop',
+    expectedAttendees: 40,
+    bookingDate: '2027-12-10',
+    startTime: '12:15',
+    endTime: '13:30',
+    allowDuplicateBooking: true,
+  });
+  const blockedBufferApprove = await approveBookingWithConcurrencyCheck(
+    bufferPendingConflict.id,
+    'admin@civicspaces.local',
+    'Should fail buffer conflict'
+  );
+  assert(
+    blockedBufferApprove.success === false,
+    'Approval rejects pending booking overlapping an existing approved event buffer period'
+  );
+
+  // 29. Verify Multi-Hall Group Booking & Atomic Approval
+  const multiHallA = await createHall({
+    name: 'Multi-Hall East Wing',
+    description: 'East wing auditorium for multi-hall civic summits.',
+    capacity: 120,
+    hourlyRate: 500,
+    location: 'Malleshwaram',
+    address: '8th Cross, Malleshwaram, Bengaluru',
+    neighborhood: 'Bengaluru Urban',
+  });
+  const multiHallB = await createHall({
+    name: 'Multi-Hall West Annex',
+    description: 'West annex seminar hall for multi-hall breakout sessions.',
+    capacity: 80,
+    hourlyRate: 400,
+    location: 'Malleshwaram',
+    address: '8th Cross, Malleshwaram, Bengaluru',
+    neighborhood: 'Bengaluru Urban',
+  });
+
+  const multiGroup = await createMultiBookingApplication({
+    requesterName: 'Meera Nair',
+    requesterEmail: 'meera.nair@civic.example',
+    requesterPhone: '9845077111',
+    eventName: 'Civic Youth Summit',
+    eventType: 'Civic Conference',
+    expectedAttendees: 180,
+    agreeToTerms: true,
+    userId: 'multi-user-1',
+    slots: [
+      {
+        hallId: multiHallA.id,
+        bookingDate: '2027-12-18',
+        startTime: '10:00',
+        endTime: '13:00',
+      },
+      {
+        hallId: multiHallB.id,
+        bookingDate: '2027-12-18',
+        startTime: '10:00',
+        endTime: '13:00',
+      },
+    ],
+  });
+
+  assert(
+    multiGroup.groupReference.startsWith('MBK-') &&
+      multiGroup.combinedCapacity === 200 &&
+      multiGroup.items.length === 2 &&
+      multiGroup.combinedEstimatedTotal > 0,
+    'Multi-hall application creates MBK- group reference, combined capacity (200), and combined cost'
+  );
+
+  // Create & approve a conflicting booking on Hall B so atomic group approval must fail with 0 partial approvals
+  const blockerB = await createBookingRequest({
+    hallId: multiHallB.id,
+    userId: 'other-user-99',
+    requesterName: 'Blocker User',
+    requesterEmail: 'blocker@civic.example',
+    requesterPhone: '9845077999',
+    eventName: 'Conflicting Seminar',
+    eventType: 'Workshop',
+    expectedAttendees: 30,
+    bookingDate: '2027-12-18',
+    startTime: '11:00',
+    endTime: '12:00',
+    allowDuplicateBooking: true,
+  });
+  await approveBookingWithConcurrencyCheck(blockerB.id, 'admin@civicspaces.local', 'Approved first');
+
+  const atomicFail = await approveMultiBookingGroupAtomically(
+    multiGroup.id,
+    'admin@civicspaces.local',
+    'Should fail atomically'
+  );
+  const childAAfterFail = await getBookingById(multiGroup.items[0].bookingId);
+  assert(
+    atomicFail.success === false && childAAfterFail?.status === 'PENDING',
+    'Atomic multi-hall approval fails when one hall has a conflict and leaves all group halls PENDING'
+  );
+
+  // Create a clear multi-hall group and approve atomically
+  const clearGroup = await createMultiBookingApplication({
+    requesterName: 'Meera Nair',
+    requesterEmail: 'meera.nair@civic.example',
+    requesterPhone: '9845077111',
+    eventName: 'Civic Cultural Festival',
+    eventType: 'Cultural & Heritage Celebration',
+    expectedAttendees: 160,
+    agreeToTerms: true,
+    userId: 'multi-user-1',
+    slots: [
+      {
+        hallId: multiHallA.id,
+        bookingDate: '2027-12-20',
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+      {
+        hallId: multiHallB.id,
+        bookingDate: '2027-12-20',
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    ],
+  });
+  const atomicSuccess = await approveMultiBookingGroupAtomically(
+    clearGroup.id,
+    'admin@civicspaces.local',
+    'Approved atomically'
+  );
+  const userGroups = await listMultiBookingGroupsForUser('multi-user-1', 'meera.nair@civic.example');
+  assert(
+    atomicSuccess.success === true &&
+      atomicSuccess.group?.status === 'APPROVED' &&
+      atomicSuccess.group?.items.every((it) => it.status === 'APPROVED') &&
+      userGroups.some((g) => g.groupReference === clearGroup.groupReference),
+    'Atomic multi-hall approval approves all halls together and appears in user group bookings'
+  );
+
+  // 30. Verify Secure Document Verification & Replacement Workflow
+  await saveEventDocumentRequirements(
+    [
+      {
+        eventType: 'Cultural & Heritage Celebration',
+        documentName: 'Event Permission Letter',
+        description: 'Municipal cultural event permit',
+        isRequired: true,
+      },
+    ],
+    'admin@civicspaces.local'
+  );
+  const culturalReqs = await listEventDocumentRequirements('Cultural & Heritage Celebration');
+  assert(
+    culturalReqs.length === 1 &&
+      culturalReqs[0].documentName === 'Event Permission Letter' &&
+      culturalReqs[0].isRequired === true,
+    'Administrators can configure required documents by event type'
+  );
+
+  const docBooking = await createBookingRequest({
+    hallId: multiHallA.id,
+    userId: 'doc-user-1',
+    requesterName: 'Kavita Rao',
+    requesterEmail: 'kavita.rao@civic.example',
+    requesterPhone: '9845066111',
+    eventName: 'Annual Cultural Showcase',
+    eventType: 'Cultural & Heritage Celebration',
+    expectedAttendees: 80,
+    bookingDate: '2027-12-22',
+    startTime: '14:00',
+    endTime: '17:00',
+    documents: [
+      {
+        id: 'doc-test-1',
+        name: 'permission-letter.pdf',
+        path: 'submissions/doc-test-1-permission-letter.pdf',
+        size: 102400,
+        mimeType: 'application/pdf',
+      },
+    ],
+  });
+
+  const initialDocs = await getBookingDocumentsWithStatus(docBooking.id);
+  assert(
+    initialDocs.length === 1 && initialDocs[0].verificationStatus === 'PENDING_REVIEW',
+    'Uploaded booking documents start in PENDING_REVIEW verification status'
+  );
+
+  const rejectDocRes = await verifyBookingDocument({
+    bookingId: docBooking.id,
+    documentId: 'doc-test-1',
+    decision: 'REJECTED_REPLACEMENT_REQUIRED',
+    reason: 'Signature stamp is illegible',
+    actorEmail: 'admin@civicspaces.local',
+  });
+  const afterRejectDocs = await getBookingDocumentsWithStatus(docBooking.id);
+  assert(
+    rejectDocRes.success === true &&
+      afterRejectDocs[0]?.verificationStatus === 'REJECTED_REPLACEMENT_REQUIRED' &&
+      afterRejectDocs[0]?.rejectionReason === 'Signature stamp is illegible',
+    'Admin can reject a document with a reason requesting replacement'
+  );
+
+  const replacementDoc = await attachReplacementDocument({
+    bookingId: docBooking.id,
+    actorEmail: 'kavita.rao@civic.example',
+    document: {
+      id: 'doc-test-2',
+      name: 'permission-letter-signed.pdf',
+      path: 'submissions/doc-test-2-permission-letter-signed.pdf',
+      size: 112000,
+      mimeType: 'application/pdf',
+      requirementLabel: 'Event Permission Letter',
+    },
+  });
+  const approveDocRes = await verifyBookingDocument({
+    bookingId: docBooking.id,
+    documentId: replacementDoc.id,
+    decision: 'VERIFIED',
+    actorEmail: 'admin@civicspaces.local',
+  });
+  assert(
+    approveDocRes.success === true &&
+      approveDocRes.document?.verificationStatus === 'VERIFIED',
+    'Customer can upload a replacement document and admin can verify it'
+  );
+
+  // 31. Verify Configurable Multi-Stage Approval Workflows
+  await saveApprovalWorkflowStages(
+    [
+      {
+        name: 'Facility Staff Review',
+        description: 'Verify hall readiness and setup requirements.',
+        allowedRoles: ['STAFF', 'ADMIN'],
+        reviewerEmails: ['staff.reviewer@civic.example'],
+      },
+      {
+        name: 'Municipal Admin Final Approval',
+        description: 'Final schedule & policy sign-off.',
+        allowedRoles: ['ADMIN'],
+        reviewerEmails: ['admin.final@civic.example'],
+      },
+    ],
+    'admin@civicspaces.local'
+  );
+
+  const wfBooking = await createBookingRequest({
+    hallId: multiHallA.id,
+    userId: 'wf-user-1',
+    requesterName: 'Suresh Shetty',
+    requesterEmail: 'suresh.shetty@civic.example',
+    requesterPhone: '9845055111',
+    eventName: 'Multi-Stage Workflow Event',
+    eventType: 'Community Meeting',
+    expectedAttendees: 60,
+    bookingDate: '2027-12-26',
+    startTime: '10:00',
+    endTime: '12:00',
+  });
+
+  const stage1StaffUser = {
+    id: 'staff-rev-1',
+    email: 'staff.reviewer@civic.example',
+    role: 'STAFF',
+    assignedHallIds: [multiHallA.id],
+  };
+  const unauthorizedStaffUser = {
+    id: 'staff-rev-2',
+    email: 'other.staff@civic.example',
+    role: 'STAFF',
+    assignedHallIds: [multiHallA.id],
+  };
+  const stage2AdminUser = {
+    id: 'admin-rev-1',
+    email: 'admin.final@civic.example',
+    role: 'ADMIN',
+    assignedHallIds: [],
+  };
+
+  const unauthReview = await reviewBookingStage({
+    bookingId: wfBooking.id,
+    decision: 'APPROVED',
+    decisionNotes: 'Unauthorized attempt',
+    user: unauthorizedStaffUser,
+  });
+  assert(
+    unauthReview.success === false && unauthReview.statusCode === 403,
+    'Unauthorized reviewer is blocked (403) from approving an assigned workflow stage'
+  );
+
+  const stage1PendingQueue = await listPendingReviewsForReviewer(stage1StaffUser);
+  assert(
+    stage1PendingQueue.some((item) => item.booking.id === wfBooking.id),
+    'Assigned Stage 1 reviewer sees booking in their pending review queue'
+  );
+
+  const stage1Approve = await reviewBookingStage({
+    bookingId: wfBooking.id,
+    decision: 'APPROVED',
+    decisionNotes: 'Facility readiness verified',
+    user: stage1StaffUser,
+  });
+  assert(
+    stage1Approve.success === true &&
+      stage1Approve.finalized === false &&
+      stage1Approve.booking?.status === 'PENDING' &&
+      stage1Approve.progress?.currentStageOrder === 2 &&
+      stage1Approve.progress?.steps[0]?.status === 'APPROVED',
+    'Approving Stage 1 advances workflow to Stage 2 while keeping booking PENDING'
+  );
+
+  const stage2PendingQueue = await listPendingReviewsForReviewer(stage2AdminUser);
+  assert(
+    stage2PendingQueue.some((item) => item.booking.id === wfBooking.id),
+    'Assigned Stage 2 reviewer sees booking in their pending review queue after Stage 1'
+  );
+
+  const stage2Approve = await reviewBookingStage({
+    bookingId: wfBooking.id,
+    decision: 'APPROVED',
+    decisionNotes: 'Final approval granted',
+    user: stage2AdminUser,
+  });
+  const finalProgress = await getBookingApprovalProgress(stage2Approve.booking);
+  assert(
+    stage2Approve.success === true &&
+      stage2Approve.finalized === true &&
+      stage2Approve.booking?.status === 'APPROVED' &&
+      finalProgress.steps.every((s) => s.status === 'APPROVED'),
+    'Final stage performs availability check and approves booking with complete stage history'
   );
 
   console.log(`\n========================================`);

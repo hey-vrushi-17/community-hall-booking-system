@@ -41,12 +41,13 @@ export const bookingFormSchema = z
       .string()
       .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'End time must be HH:MM format'),
     specialRequests: z.string().trim().max(500, 'Maximum 500 characters').optional(),
+    accessibilityRequest: z.string().trim().max(500, 'Maximum 500 characters').optional(),
     agreeToTerms: z.literal(true, {
       error: 'You must agree to the facility usage policies, Terms & Conditions, and Privacy Policy',
     }),
     marketingOptIn: z.boolean().optional().default(false),
     allowDuplicateBooking: z.boolean().optional().default(false),
-    preferredLanguage: z.enum(['en', 'kn']).optional(),
+    preferredLanguage: z.enum(['en', 'hi', 'mr', 'kn']).optional(),
     reminderEnabled: z.boolean().optional(),
     reminderLeadHours: z.coerce.number().int().min(1).max(168).nullable().optional(),
     estimatedTotal: z.coerce.number().nonnegative().optional(),
@@ -82,6 +83,10 @@ export const bookingFormSchema = z
           path: z.string().startsWith('submissions/'),
           size: z.number().positive().max(5 * 1024 * 1024),
           mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+          requirementLabel: z.string().max(120).optional(),
+          verificationStatus: z
+            .enum(['PENDING_REVIEW', 'VERIFIED', 'REJECTED_REPLACEMENT_REQUIRED'])
+            .optional(),
         })
       )
       .max(3, 'Maximum 3 documents per booking')
@@ -231,6 +236,7 @@ export const recurringBookingSchema = z
     occurrences: z.coerce.number().int().min(2, 'Minimum 2 occurrences').max(24, 'Maximum 24 occurrences'),
     excludedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional().default([]),
     specialRequests: z.string().trim().max(500, 'Maximum 500 characters').optional(),
+    accessibilityRequest: z.string().trim().max(500, 'Maximum 500 characters').optional(),
     agreeToTerms: z.literal(true, {
       error: 'You must agree to the facility usage policies, Terms & Conditions, and Privacy Policy',
     }),
@@ -243,6 +249,10 @@ export const recurringBookingSchema = z
           path: z.string().startsWith('submissions/'),
           size: z.number().positive().max(5 * 1024 * 1024),
           mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+          requirementLabel: z.string().max(120).optional(),
+          verificationStatus: z
+            .enum(['PENDING_REVIEW', 'VERIFIED', 'REJECTED_REPLACEMENT_REQUIRED'])
+            .optional(),
         })
       )
       .max(3, 'Maximum 3 documents per booking')

@@ -24,6 +24,8 @@ const settingsSchema = z
     sendFeedbackInvitations: z.boolean(),
     sendEventReminders: z.boolean().optional().default(true),
     eventReminderLeadHours: z.coerce.number().int().min(1).max(168).optional().default(24),
+    defaultSetupBufferMinutes: z.coerce.number().int().min(0).max(240).optional().default(0),
+    defaultCleaningBufferMinutes: z.coerce.number().int().min(0).max(240).optional().default(0),
     generalPolicyNotes: z.string().trim().max(2000),
   })
   .refine((d) => d.defaultClosingHour > d.defaultOpeningHour, {

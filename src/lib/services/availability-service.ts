@@ -56,6 +56,12 @@ export async function checkSlotAvailability(
 
   const requestedStartMs = start.getTime();
   const requestedEndMs = end.getTime();
+  const setupBufferMin = Math.max(0, hall.setupBufferMinutes ?? 0);
+  const cleaningBufferMin = Math.max(0, hall.cleaningBufferMinutes ?? 0);
+  const setupBufferMs = setupBufferMin * 60_000;
+  const cleaningBufferMs = cleaningBufferMin * 60_000;
+  const bufferedQueryStartIso = new Date(requestedStartMs - cleaningBufferMs).toISOString();
+  const bufferedQueryEndIso = new Date(requestedEndMs + setupBufferMs).toISOString();
 
   if (requestedEndMs <= requestedStartMs) {
     return {
@@ -82,8 +88,8 @@ export async function checkSlotAvailability(
           .select('*, halls(name)')
           .eq('hall_id', hallId)
           .eq('status', 'APPROVED')
-          .lt('start_time', end.toISOString())
-          .gt('end_time', start.toISOString()),
+          .lt('start_time', bufferedQueryEndIso)
+          .gt('end_time', bufferedQueryStartIso),
         adminClient
           .from('maintenance_windows')
           .select('*, halls(name)')
@@ -116,8 +122,8 @@ export async function checkSlotAvailability(
         'get_public_hall_schedule',
         {
           p_hall_id: hallId,
-          p_day_start: start.toISOString(),
-          p_day_end: end.toISOString(),
+          p_day_start: bufferedQueryStartIso,
+          p_day_end: bufferedQueryEndIso,
         }
       );
 
@@ -174,7 +180,10 @@ export async function checkSlotAvailability(
       if (b.status !== 'APPROVED') return false;
       const bStart = new Date(b.startTime).getTime();
       const bEnd = new Date(b.endTime).getTime();
-      return requestedStartMs < bEnd && requestedEndMs > bStart;
+      return (
+        requestedStartMs < bEnd + cleaningBufferMs &&
+        requestedEndMs > bStart - setupBufferMs
+      );
     });
 
     conflictingMaintenance = allMaintenance.filter((m) => {
@@ -192,7 +201,14 @@ export async function checkSlotAvailability(
   if (conflictingBookings.length > 0 && conflictingMaintenance.length > 0) {
     message = `Unavailable: Overlaps with an approved event (${conflictingBookings[0].eventName}) and scheduled maintenance.`;
   } else if (conflictingBookings.length > 0) {
-    message = `Unavailable: An approved event (${conflictingBookings[0].eventName}) is already confirmed for this time.`;
+    const hasDirectEventOverlap = conflictingBookings.some((b) => {
+      const bStart = new Date(b.startTime).getTime();
+      const bEnd = new Date(b.endTime).getTime();
+      return requestedStartMs < bEnd && requestedEndMs > bStart;
+    });
+    message = hasDirectEventOverlap
+      ? `Unavailable: An approved event (${conflictingBookings[0].eventName}) is already confirmed for this time.`
+      : `Unavailable: Overlaps with setup/cleaning buffer (${setupBufferMin}m setup / ${cleaningBufferMin}m cleaning) for an approved event (${conflictingBookings[0].eventName}).`;
   } else if (conflictingMaintenance.length > 0) {
     message = `Unavailable: Facility maintenance (${conflictingMaintenance[0].title}) is scheduled during this time.`;
   }
@@ -220,6 +236,7 @@ export interface DayAvailabilitySummary {
   status: 'OPEN' | 'PARTIAL' | 'UNAVAILABLE';
   availableHours: number;
   bookedHours: number;
+  bufferHours?: number;
   maintenanceHours: number;
   totalHours: number;
 }
@@ -230,8 +247,12 @@ export interface DayAvailabilitySummary {
 async function fetchScheduleRanges(
   hallId: string,
   rangeStart: Date,
-  rangeEnd: Date
+  rangeEnd: Date,
+  setupBufferMs = 0,
+  cleaningBufferMs = 0
 ): Promise<{ approvedRanges: ScheduleRange[]; maintRanges: ScheduleRange[] }> {
+  const bufferedStartIso = new Date(rangeStart.getTime() - cleaningBufferMs).toISOString();
+  const bufferedEndIso = new Date(rangeEnd.getTime() + setupBufferMs).toISOString();
   if (isSupabaseConfigured()) {
     const adminClient = createAdminClient();
     if (adminClient) {
@@ -241,8 +262,8 @@ async function fetchScheduleRanges(
           .select('event_name, start_time, end_time')
           .eq('hall_id', hallId)
           .eq('status', 'APPROVED')
-          .lt('start_time', rangeEnd.toISOString())
-          .gt('end_time', rangeStart.toISOString()),
+          .lt('start_time', bufferedEndIso)
+          .gt('end_time', bufferedStartIso),
         adminClient
           .from('maintenance_windows')
           .select('title, start_time, end_time')
@@ -281,8 +302,8 @@ async function fetchScheduleRanges(
       'get_public_hall_schedule',
       {
         p_hall_id: hallId,
-        p_day_start: rangeStart.toISOString(),
-        p_day_end: rangeEnd.toISOString(),
+        p_day_start: bufferedStartIso,
+        p_day_end: bufferedEndIso,
       }
     );
 
@@ -317,8 +338,8 @@ async function fetchScheduleRanges(
     getMaintenanceForHall(hallId),
   ]);
 
-  const startMs = rangeStart.getTime();
-  const endMs = rangeEnd.getTime();
+  const startMs = rangeStart.getTime() - cleaningBufferMs;
+  const endMs = rangeEnd.getTime() + setupBufferMs;
 
   return {
     approvedRanges: allBookings
@@ -336,7 +357,7 @@ async function fetchScheduleRanges(
         endMs: new Date(m.endTime).getTime(),
         title: m.title,
       }))
-      .filter((r) => r.startMs < endMs && r.endMs > startMs),
+      .filter((r) => r.startMs < rangeEnd.getTime() && r.endMs > rangeStart.getTime()),
   };
 }
 
@@ -345,9 +366,13 @@ function buildDaySlots(
   openHour: number,
   closeHour: number,
   approvedRanges: ScheduleRange[],
-  maintRanges: ScheduleRange[]
+  maintRanges: ScheduleRange[],
+  setupBufferMin = 0,
+  cleaningBufferMin = 0
 ): TimeSlot[] {
   const slots: TimeSlot[] = [];
+  const setupBufferMs = Math.max(0, setupBufferMin) * 60_000;
+  const cleaningBufferMs = Math.max(0, cleaningBufferMin) * 60_000;
 
   for (let hour = openHour; hour < closeHour; hour++) {
     const slotStartStr = `${hour.toString().padStart(2, '0')}:00`;
@@ -363,6 +388,15 @@ function buildDaySlots(
     const bookingConflict = approvedRanges.find(
       (b) => slotStartMs < b.endMs && slotEndMs > b.startMs
     );
+
+    const bufferConflict =
+      setupBufferMs > 0 || cleaningBufferMs > 0
+        ? approvedRanges.find(
+            (b) =>
+              slotStartMs < b.endMs + cleaningBufferMs &&
+              slotEndMs > b.startMs - setupBufferMs
+          )
+        : undefined;
 
     if (maintConflict) {
       slots.push({
@@ -380,6 +414,14 @@ function buildDaySlots(
         conflictReason: 'APPROVED_BOOKING',
         conflictDetails: `Confirmed Event: ${bookingConflict.title}`,
         bookingStatus: 'APPROVED',
+      });
+    } else if (bufferConflict) {
+      slots.push({
+        startTime: slotStartStr,
+        endTime: slotEndStr,
+        isAvailable: false,
+        conflictReason: 'BUFFER_PERIOD',
+        conflictDetails: `Setup / Cleaning Buffer (${setupBufferMin}m setup, ${cleaningBufferMin}m cleaning)`,
       });
     } else {
       slots.push({
@@ -404,12 +446,28 @@ export async function getDaySchedule(hallId: string, dateStr: string): Promise<T
 
   const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
   const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
+  const setupBufferMin = Math.max(0, hall.setupBufferMinutes ?? 0);
+  const cleaningBufferMin = Math.max(0, hall.cleaningBufferMinutes ?? 0);
 
   const dayStart = zonedLocalToUtcDate(dateStr, '00:00');
   const dayEnd = zonedLocalToUtcDate(dateStr, '23:59');
 
-  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, dayStart, dayEnd);
-  return buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(
+    hallId,
+    dayStart,
+    dayEnd,
+    setupBufferMin * 60_000,
+    cleaningBufferMin * 60_000
+  );
+  return buildDaySlots(
+    dateStr,
+    openHour,
+    closeHour,
+    approvedRanges,
+    maintRanges,
+    setupBufferMin,
+    cleaningBufferMin
+  );
 }
 
 /**
@@ -438,7 +496,16 @@ export async function getMonthAvailabilitySummary(
   const monthStart = zonedLocalToUtcDate(firstDateStr, '00:00');
   const monthEnd = zonedLocalToUtcDate(lastDateStr, '23:59');
 
-  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, monthStart, monthEnd);
+  const setupBufferMin = Math.max(0, hall.setupBufferMinutes ?? 0);
+  const cleaningBufferMin = Math.max(0, hall.cleaningBufferMinutes ?? 0);
+
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(
+    hallId,
+    monthStart,
+    monthEnd,
+    setupBufferMin * 60_000,
+    cleaningBufferMin * 60_000
+  );
 
   const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
   const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
@@ -446,16 +513,25 @@ export async function getMonthAvailabilitySummary(
   const result: Record<string, DayAvailabilitySummary> = {};
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${yearStr}-${monthStr.padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const slots = buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+    const slots = buildDaySlots(
+      dateStr,
+      openHour,
+      closeHour,
+      approvedRanges,
+      maintRanges,
+      setupBufferMin,
+      cleaningBufferMin
+    );
     const availableHours = slots.filter((s) => s.isAvailable).length;
     const bookedHours = slots.filter((s) => s.conflictReason === 'APPROVED_BOOKING').length;
+    const bufferHours = slots.filter((s) => s.conflictReason === 'BUFFER_PERIOD').length;
     const maintenanceHours = slots.filter((s) => s.conflictReason === 'MAINTENANCE_WINDOW').length;
     const totalHours = slots.length;
 
     const status: DayAvailabilitySummary['status'] =
       availableHours === 0
         ? 'UNAVAILABLE'
-        : bookedHours === 0 && maintenanceHours === 0
+        : bookedHours === 0 && bufferHours === 0 && maintenanceHours === 0
         ? 'OPEN'
         : 'PARTIAL';
 
@@ -464,6 +540,7 @@ export async function getMonthAvailabilitySummary(
       status,
       availableHours,
       bookedHours,
+      bufferHours,
       maintenanceHours,
       totalHours,
     };
@@ -500,25 +577,43 @@ export async function getWeekAvailabilitySummary(
     dateStrings.push(d.toISOString().slice(0, 10));
   }
 
+  const setupBufferMin = Math.max(0, hall.setupBufferMinutes ?? 0);
+  const cleaningBufferMin = Math.max(0, hall.cleaningBufferMinutes ?? 0);
+
   const rangeStart = zonedLocalToUtcDate(dateStrings[0], '00:00');
   const rangeEnd = zonedLocalToUtcDate(dateStrings[6], '23:59');
-  const { approvedRanges, maintRanges } = await fetchScheduleRanges(hallId, rangeStart, rangeEnd);
+  const { approvedRanges, maintRanges } = await fetchScheduleRanges(
+    hallId,
+    rangeStart,
+    rangeEnd,
+    setupBufferMin * 60_000,
+    cleaningBufferMin * 60_000
+  );
 
   const openHour = hall.operatingHours ? parseInt(hall.operatingHours.open.split(':')[0], 10) : 8;
   const closeHour = hall.operatingHours ? parseInt(hall.operatingHours.close.split(':')[0], 10) : 22;
 
   const result: Record<string, WeekDayScheduleSummary> = {};
   for (const dateStr of dateStrings) {
-    const slots = buildDaySlots(dateStr, openHour, closeHour, approvedRanges, maintRanges);
+    const slots = buildDaySlots(
+      dateStr,
+      openHour,
+      closeHour,
+      approvedRanges,
+      maintRanges,
+      setupBufferMin,
+      cleaningBufferMin
+    );
     const availableHours = slots.filter((s) => s.isAvailable).length;
     const bookedHours = slots.filter((s) => s.conflictReason === 'APPROVED_BOOKING').length;
+    const bufferHours = slots.filter((s) => s.conflictReason === 'BUFFER_PERIOD').length;
     const maintenanceHours = slots.filter((s) => s.conflictReason === 'MAINTENANCE_WINDOW').length;
     const totalHours = slots.length;
 
     const status: DayAvailabilitySummary['status'] =
       availableHours === 0
         ? 'UNAVAILABLE'
-        : bookedHours === 0 && maintenanceHours === 0
+        : bookedHours === 0 && bufferHours === 0 && maintenanceHours === 0
         ? 'OPEN'
         : 'PARTIAL';
 
@@ -527,6 +622,7 @@ export async function getWeekAvailabilitySummary(
       status,
       availableHours,
       bookedHours,
+      bufferHours,
       maintenanceHours,
       totalHours,
       slots,

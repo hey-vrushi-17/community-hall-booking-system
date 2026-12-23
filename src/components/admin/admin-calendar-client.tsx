@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Download,
 } from 'lucide-react';
 import { Booking, DamageReport, Hall, MaintenanceWindow, StaffTask } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,19 @@ interface AdminCalendarClientProps {
 }
 
 type CalendarStatusFilter = 'ALL' | 'APPROVED' | 'PENDING' | 'MAINTENANCE' | 'INSPECTIONS';
+type CalendarViewMode = 'month' | 'week' | 'day';
+
+function shiftDateString(dateStr: string, deltaDays: number): string {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function getWeekDateStrings(anchorDateStr: string): string[] {
+  const d = new Date(`${anchorDateStr}T12:00:00Z`);
+  const sundayOffset = -d.getUTCDay();
+  return Array.from({ length: 7 }, (_, i) => shiftDateString(anchorDateStr, sundayOffset + i));
+}
 
 interface CalendarInspectionItem {
   id: string;
@@ -60,6 +74,7 @@ export function AdminCalendarClient({
   );
   const [selectedHallId, setSelectedHallId] = React.useState<string>('ALL');
   const [statusFilter, setStatusFilter] = React.useState<CalendarStatusFilter>('ALL');
+  const [viewMode, setViewMode] = React.useState<CalendarViewMode>('month');
   const [selectedDayString, setSelectedDayString] = React.useState<string>(todayStr);
   const tzLabel = getTimezoneLabel();
 
@@ -72,12 +87,16 @@ export function AdminCalendarClient({
     }
   };
 
-  const prevMonth = () => {
-    setCurrentDate(new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() - 1, 1)));
-  };
-
-  const nextMonth = () => {
-    setCurrentDate(new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() + 1, 1)));
+  const stepPeriod = (direction: -1 | 1) => {
+    if (viewMode === 'month') {
+      setCurrentDate(
+        new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() + direction, 1))
+      );
+      return;
+    }
+    const delta = viewMode === 'week' ? direction * 7 : direction;
+    const nextDay = shiftDateString(selectedDayString, delta);
+    handleDatePickerChange(nextDay);
   };
 
   const jumpToToday = () => {
@@ -95,6 +114,50 @@ export function AdminCalendarClient({
 
   const firstDayOfWeek = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const weekDates = getWeekDateStrings(selectedDayString);
+
+  const exportRange =
+    viewMode === 'day'
+      ? { startDate: selectedDayString, endDate: selectedDayString }
+      : viewMode === 'week'
+      ? { startDate: weekDates[0], endDate: weekDates[6] }
+      : {
+          startDate: `${year}-${String(month + 1).padStart(2, '0')}-01`,
+          endDate: `${year}-${String(month + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`,
+        };
+
+  const buildExportUrl = (format: 'csv' | 'ics') => {
+    const params = new URLSearchParams({
+      format,
+      hallId: selectedHallId,
+      status: statusFilter,
+      startDate: exportRange.startDate,
+      endDate: exportRange.endDate,
+    });
+    return `/api/admin/schedule/export?${params.toString()}`;
+  };
+
+  const periodHeading =
+    viewMode === 'month'
+      ? monthName
+      : viewMode === 'day'
+      ? new Date(`${selectedDayString}T12:00:00Z`).toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'long',
+          day: 'numeric',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+      : `${new Date(`${weekDates[0]}T12:00:00Z`).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          timeZone: 'UTC',
+        })} – ${new Date(`${weekDates[6]}T12:00:00Z`).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })}`;
 
   const confirmedBookings = React.useMemo(() => {
     if (statusFilter !== 'ALL' && statusFilter !== 'APPROVED') return [];
@@ -167,18 +230,18 @@ export function AdminCalendarClient({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={prevMonth}
-              aria-label="Previous Month"
-              title="Previous Month"
+              onClick={() => stepPeriod(-1)}
+              aria-label={`Previous ${viewMode}`}
+              title={`Previous ${viewMode}`}
               className="p-1.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] text-[#615B52] hover:text-[#1A3B2B] hover:bg-[#EBF3EE] transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={nextMonth}
-              aria-label="Next Month"
-              title="Next Month"
+              onClick={() => stepPeriod(1)}
+              aria-label={`Next ${viewMode}`}
+              title={`Next ${viewMode}`}
               className="p-1.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] text-[#615B52] hover:text-[#1A3B2B] hover:bg-[#EBF3EE] transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
@@ -187,7 +250,7 @@ export function AdminCalendarClient({
 
           <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
             <CalendarIcon className="w-4 h-4 text-[#1A3B2B]" />
-            <span>{monthName}</span>
+            <span>{periodHeading}</span>
           </h2>
 
           <Button
@@ -198,6 +261,28 @@ export function AdminCalendarClient({
           >
             Today
           </Button>
+
+          <div
+            role="group"
+            aria-label="Schedule view mode"
+            className="inline-flex rounded-md border border-[#E5DFD5] bg-[#FBF9F5] p-0.5"
+          >
+            {(['month', 'week', 'day'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                className={`px-2.5 py-1 text-xs font-semibold rounded capitalize transition-colors cursor-pointer ${
+                  viewMode === mode
+                    ? 'bg-[#1A3B2B] text-white'
+                    : 'text-[#615B52] hover:text-[#1C1917]'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -254,10 +339,143 @@ export function AdminCalendarClient({
               </option>
             ))}
           </select>
+
+          <div className="flex items-center gap-1.5">
+            <a
+              href={buildExportUrl('csv')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D8CBB8] bg-white hover:bg-[#F3EFE8] text-xs font-semibold text-[#1C1917] transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-[#1A3B2B]" />
+              <span>Export CSV</span>
+            </a>
+            <a
+              href={buildExportUrl('ics')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#1A3B2B] hover:bg-[#142e22] text-xs font-semibold text-white transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export .ics</span>
+            </a>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {viewMode === 'week' && (
+        <div className="civic-card bg-white border border-[#E5DFD5] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E5DFD5] pb-2">
+            <h3 className="text-sm font-bold text-[#1C1917]">
+              Weekly Facility Schedule ({tzLabel})
+            </h3>
+            <span className="text-xs text-[#615B52]">
+              Select any day to inspect full details
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
+            {weekDates.map((dayStr) => {
+              const isSelected = selectedDayString === dayStr;
+              const isToday = todayStr === dayStr;
+              const dObj = new Date(`${dayStr}T12:00:00Z`);
+              const dayEvents = confirmedBookings.filter((b) =>
+                spansCalendarDay(b.startTime, b.endTime, dayStr)
+              );
+              const dayPend = pendingBookings.filter((b) =>
+                spansCalendarDay(b.startTime, b.endTime, dayStr)
+              );
+              const dayMaint = activeMaintenance.filter((m) =>
+                spansCalendarDay(m.startTime, m.endTime, dayStr)
+              );
+              const dayIns = inspectionsList.filter((ins) => ins.dateStr === dayStr);
+
+              return (
+                <div
+                  key={dayStr}
+                  onClick={() => setSelectedDayString(dayStr)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDayString(dayStr);
+                    }
+                  }}
+                  className={`rounded-md border p-2.5 space-y-2 cursor-pointer transition-colors min-h-40 ${
+                    isSelected
+                      ? 'border-[#1A3B2B] bg-[#EBF3EE]/40 ring-2 ring-[#1A3B2B]/20'
+                      : 'border-[#E5DFD5] bg-[#FBF9F5]/40 hover:border-[#1A3B2B]/50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between border-b border-[#E5DFD5] pb-1.5">
+                    <span className="text-xs font-bold text-[#1C1917]">
+                      {dObj.toLocaleDateString('en-US', {
+                        weekday: 'short',
+                        day: 'numeric',
+                        timeZone: 'UTC',
+                      })}
+                    </span>
+                    {isToday && (
+                      <span className="text-[10px] font-bold bg-[#C85A32] text-white px-1.5 py-0.5 rounded-full">
+                        Today
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {dayEvents.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="p-1.5 rounded bg-[#EBF3EE] border border-[#CDE3D5] text-[10px] text-[#1A3B2B]"
+                      >
+                        <div className="font-bold truncate">{ev.eventName}</div>
+                        <div className="font-mono text-[9px]">
+                          {formatTimeInAppTz(ev.startTime)}–{formatTimeInAppTz(ev.endTime)}
+                        </div>
+                        <div className="truncate text-[#47433E]">{ev.hallName}</div>
+                      </div>
+                    ))}
+                    {dayPend.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="p-1.5 rounded bg-[#FEF3C7] border border-[#FDE68A] text-[10px] text-[#92400E]"
+                      >
+                        <div className="font-bold truncate">Pending: {ev.eventName}</div>
+                        <div className="font-mono text-[9px]">
+                          {formatTimeInAppTz(ev.startTime)}–{formatTimeInAppTz(ev.endTime)}
+                        </div>
+                      </div>
+                    ))}
+                    {dayMaint.map((m) => (
+                      <div
+                        key={m.id}
+                        className="p-1.5 rounded bg-[#FAEEE8] border border-[#F1CEBF] text-[10px] text-[#C85A32]"
+                      >
+                        <div className="font-bold truncate">Maint: {m.title}</div>
+                        <div className="font-mono text-[9px]">
+                          {formatTimeInAppTz(m.startTime)}–{formatTimeInAppTz(m.endTime)}
+                        </div>
+                      </div>
+                    ))}
+                    {dayIns.map((ins) => (
+                      <div
+                        key={ins.id}
+                        className="p-1.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[10px] text-[#1D4ED8]"
+                      >
+                        <div className="font-bold truncate">Insp: {ins.title}</div>
+                      </div>
+                    ))}
+                    {dayEvents.length === 0 &&
+                      dayPend.length === 0 &&
+                      dayMaint.length === 0 &&
+                      dayIns.length === 0 && (
+                        <p className="text-[10px] text-[#8A8275] italic">No items</p>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className={`grid grid-cols-1 ${viewMode === 'month' ? 'lg:grid-cols-3' : ''} gap-6`}>
+        {viewMode === 'month' && (
         <div className="lg:col-span-2 civic-card bg-white border border-[#E5DFD5] overflow-hidden p-4">
           <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-[#8A8275] uppercase pb-2 border-b border-[#E5DFD5]">
             <div>Sun</div>
@@ -373,6 +591,7 @@ export function AdminCalendarClient({
             })}
           </div>
         </div>
+        )}
 
         <div className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
           <div className="border-b border-[#E5DFD5] pb-3 space-y-1">

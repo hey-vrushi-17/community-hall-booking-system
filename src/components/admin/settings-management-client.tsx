@@ -1,8 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { Save, Clock, ShieldCheck, Bell, IndianRupee, History, FileText } from 'lucide-react';
-import { AuditEvent, SystemSettings } from '@/types';
+import { Save, Clock, ShieldCheck, Bell, IndianRupee, History, FileText, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { ApprovalWorkflowStage, AuditEvent, EventDocumentRequirement, SystemSettings } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { formatDateTimeInAppTz } from '@/lib/utils/timezone';
@@ -31,12 +32,126 @@ export function SettingsManagementClient({
     sendFeedbackInvitations: initialSettings.sendFeedbackInvitations,
     sendEventReminders: initialSettings.sendEventReminders ?? true,
     eventReminderLeadHours: initialSettings.eventReminderLeadHours ?? 24,
+    defaultSetupBufferMinutes: initialSettings.defaultSetupBufferMinutes ?? 0,
+    defaultCleaningBufferMinutes: initialSettings.defaultCleaningBufferMinutes ?? 0,
     generalPolicyNotes: initialSettings.generalPolicyNotes,
   });
 
   const [history, setHistory] = React.useState<AuditEvent[]>(initialHistory);
   const [saving, setSaving] = React.useState(false);
+  const [runningReminders, setRunningReminders] = React.useState(false);
+  const [reminderRunMessage, setReminderRunMessage] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [docRequirements, setDocRequirements] = React.useState<EventDocumentRequirement[]>([]);
+  const [newDocEventType, setNewDocEventType] = React.useState('Community Meeting');
+  const [newDocName, setNewDocName] = React.useState('');
+  const [newDocRequired, setNewDocRequired] = React.useState(true);
+  const [savingDocs, setSavingDocs] = React.useState(false);
+  const [docBanner, setDocBanner] = React.useState<string | null>(null);
+  const [workflowStages, setWorkflowStages] = React.useState<ApprovalWorkflowStage[]>([]);
+  const [newStageName, setNewStageName] = React.useState('');
+  const [newStageRole, setNewStageRole] = React.useState<'ADMIN' | 'STAFF'>('STAFF');
+  const [newStageEmails, setNewStageEmails] = React.useState('');
+  const [savingWorkflow, setSavingWorkflow] = React.useState(false);
+  const [workflowBanner, setWorkflowBanner] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch('/api/admin/document-requirements', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.requirements)) {
+          setDocRequirements(data.requirements);
+        }
+      })
+      .catch(() => undefined);
+
+    fetch('/api/admin/approval-workflows', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.stages)) {
+          setWorkflowStages(data.stages);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleSaveWorkflowStages = async () => {
+    if (workflowStages.length === 0) return;
+    setSavingWorkflow(true);
+    setWorkflowBanner(null);
+    try {
+      const res = await fetch('/api/admin/approval-workflows', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stages: workflowStages }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWorkflowBanner(data?.error || 'Failed to save approval workflow stages.');
+        return;
+      }
+      if (Array.isArray(data?.stages)) {
+        setWorkflowStages(data.stages);
+      }
+      setWorkflowBanner('Approval workflow stages saved.');
+    } catch {
+      setWorkflowBanner('Network error while saving approval workflow.');
+    } finally {
+      setSavingWorkflow(false);
+    }
+  };
+
+  const handleSaveDocRequirements = async () => {
+    setSavingDocs(true);
+    setDocBanner(null);
+    try {
+      const res = await fetch('/api/admin/document-requirements', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requirements: docRequirements }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDocBanner(data?.error || 'Failed to save document requirements.');
+        return;
+      }
+      if (Array.isArray(data?.requirements)) {
+        setDocRequirements(data.requirements);
+      }
+      setDocBanner('Required document rules saved.');
+    } catch {
+      setDocBanner('Network error while saving document requirements.');
+    } finally {
+      setSavingDocs(false);
+    }
+  };
+
+  const handleRunRemindersNow = async () => {
+    setRunningReminders(true);
+    setReminderRunMessage(null);
+    try {
+      const res = await fetch('/api/cron/reminders', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        setReminderRunMessage(data?.error || 'Failed to run event reminders.');
+        return;
+      }
+      if (data.skipped) {
+        setReminderRunMessage('Event reminders are currently disabled in settings.');
+        return;
+      }
+      const processedCount = Array.isArray(data.processedBookingIds)
+        ? data.processedBookingIds.length
+        : 0;
+      setReminderRunMessage(
+        `Evaluated ${data.evaluatedCount ?? 0} approved booking(s): ${processedCount} due reminder(s) processed (${data.sentCount ?? 0} email(s) dispatched).`
+      );
+    } catch {
+      setReminderRunMessage('Network error while triggering event reminders.');
+    } finally {
+      setRunningReminders(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +239,46 @@ export function SettingsManagementClient({
                 }
                 className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-[#E5DFD5]">
+              <div>
+                <label className="block font-semibold text-[#47433E] mb-1">
+                  Default Setup Buffer (min)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={240}
+                  step={5}
+                  value={form.defaultSetupBufferMinutes}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      defaultSetupBufferMinutes: Math.max(0, Math.min(240, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#47433E] mb-1">
+                  Default Cleaning Buffer (min)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={240}
+                  step={5}
+                  value={form.defaultCleaningBufferMinutes}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      defaultCleaningBufferMinutes: Math.max(0, Math.min(240, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+                />
+              </div>
             </div>
           </section>
 
@@ -268,6 +423,28 @@ export function SettingsManagementClient({
                   className="w-24 h-8 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5] text-right"
                 />
               </div>
+              <div className="pt-2 border-t border-[#E5DFD5] flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#615B52]">
+                    Scheduled hourly via <code className="font-mono">/api/cron/reminders</code>.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRunRemindersNow}
+                    isLoading={runningReminders}
+                    className="text-xs h-8"
+                  >
+                    Run Due Reminders Now
+                  </Button>
+                </div>
+                {reminderRunMessage && (
+                  <p className="text-[11px] font-medium text-[#1A3B2B] bg-[#EBF3EE] border border-[#CDE3D5] rounded px-2.5 py-1.5">
+                    {reminderRunMessage}
+                  </p>
+                )}
+              </div>
             </div>
           </section>
         </div>
@@ -296,6 +473,277 @@ export function SettingsManagementClient({
           </div>
         </section>
       </form>
+
+      {/* Required Documents by Event Type & Retention */}
+      <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD5] pb-3">
+          <div>
+            <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#1A3B2B]" />
+              <span>Required Documents by Event Type</span>
+            </h2>
+            <p className="text-xs text-[#615B52]">
+              Configure which permits or authorization letters applicants must upload per event category.
+            </p>
+          </div>
+          <Link
+            href="/admin/records"
+            className="text-xs font-semibold text-[#1A3B2B] hover:underline"
+          >
+            Configure Document Retention Periods →
+          </Link>
+        </div>
+
+        {docBanner && (
+          <p className="text-xs font-medium text-[#1A3B2B] bg-[#EBF3EE] border border-[#CDE3D5] rounded px-3 py-2">
+            {docBanner}
+          </p>
+        )}
+
+        <div className="space-y-2">
+          {docRequirements.map((req) => (
+            <div
+              key={req.id}
+              className="p-2.5 rounded border border-[#E5DFD5] bg-[#FBF9F5] flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div>
+                <span className="font-bold text-[#1C1917]">{req.documentName}</span>{' '}
+                <span className="text-[#615B52]">({req.eventType})</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={req.isRequired}
+                    onChange={(e) =>
+                      setDocRequirements((prev) =>
+                        prev.map((item) =>
+                          item.id === req.id ? { ...item, isRequired: e.target.checked } : item
+                        )
+                      )
+                    }
+                    className="accent-[#1A3B2B]"
+                  />
+                  <span>Required</span>
+                </label>
+                <button
+                  type="button"
+                  aria-label={`Remove ${req.documentName}`}
+                  onClick={() =>
+                    setDocRequirements((prev) => prev.filter((item) => item.id !== req.id))
+                  }
+                  className="p-1 text-[#B42318] hover:bg-[#FEF3F2] rounded"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#E5DFD5] text-xs">
+          <select
+            aria-label="Event type for new document rule"
+            value={newDocEventType}
+            onChange={(e) => setNewDocEventType(e.target.value)}
+            className="h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+          >
+            {[
+              'Community Meeting',
+              'Cultural & Heritage Celebration',
+              'Private Gathering / Banquet',
+              'Civic / Non-profit Workshop',
+              'Performance / Rehearsal',
+              'Educational Seminar',
+              'Other Civic Event',
+            ].map((et) => (
+              <option key={et} value={et}>
+                {et}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={newDocName}
+            onChange={(e) => setNewDocName(e.target.value)}
+            placeholder="Document name (e.g. Event Permission Letter)"
+            className="h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+          />
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={newDocRequired}
+                onChange={(e) => setNewDocRequired(e.target.checked)}
+                className="accent-[#1A3B2B]"
+              />
+              <span>Required</span>
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (!newDocName.trim()) return;
+                setDocRequirements((prev) => [
+                  ...prev,
+                  {
+                    id: `req-${Date.now().toString(36)}`,
+                    eventType: newDocEventType,
+                    documentName: newDocName.trim(),
+                    isRequired: newDocRequired,
+                    updatedAt: new Date().toISOString(),
+                  },
+                ]);
+                setNewDocName('');
+              }}
+              className="h-9 gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Rule
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            isLoading={savingDocs}
+            onClick={handleSaveDocRequirements}
+            className="text-xs gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            Save Document Rules
+          </Button>
+        </div>
+      </section>
+
+      {/* Approval Workflow Stages */}
+      <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+        <div className="border-b border-[#E5DFD5] pb-3">
+          <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#1A3B2B]" />
+            <span>Booking Approval Workflow Stages</span>
+          </h2>
+          <p className="text-xs text-[#615B52]">
+            Configure single or multi-stage review steps and assign authorized reviewers. Final availability checks always run before final approval.
+          </p>
+        </div>
+
+        {workflowBanner && (
+          <p className="text-xs font-medium text-[#1A3B2B] bg-[#EBF3EE] border border-[#CDE3D5] rounded px-3 py-2">
+            {workflowBanner}
+          </p>
+        )}
+
+        <div className="space-y-2">
+          {workflowStages.map((st, idx) => (
+            <div
+              key={st.id}
+              className="p-3 rounded border border-[#E5DFD5] bg-[#FBF9F5] flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div>
+                <div className="font-bold text-[#1C1917]">
+                  Stage {idx + 1}: {st.name}
+                </div>
+                <div className="text-[11px] text-[#615B52]">
+                  Roles: {st.allowedRoles.join(', ')}
+                  {st.reviewerEmails.length > 0
+                    ? ` • Assigned Reviewers: ${st.reviewerEmails.join(', ')}`
+                    : ' • Any authorized user in role'}
+                </div>
+              </div>
+              {workflowStages.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${st.name}`}
+                  onClick={() =>
+                    setWorkflowStages((prev) =>
+                      prev
+                        .filter((item) => item.id !== st.id)
+                        .map((item, i) => ({ ...item, stageOrder: i + 1 }))
+                    )
+                  }
+                  className="p-1 text-[#B42318] hover:bg-[#FEF3F2] rounded"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-[#E5DFD5] text-xs">
+          <input
+            type="text"
+            value={newStageName}
+            onChange={(e) => setNewStageName(e.target.value)}
+            placeholder="Stage name (e.g. Facility Staff Review)"
+            className="h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+          />
+          <select
+            aria-label="Allowed role for stage"
+            value={newStageRole}
+            onChange={(e) => setNewStageRole(e.target.value as 'ADMIN' | 'STAFF')}
+            className="h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+          >
+            <option value="STAFF">Hall Staff + Admin</option>
+            <option value="ADMIN">Administrator Only</option>
+          </select>
+          <input
+            type="text"
+            value={newStageEmails}
+            onChange={(e) => setNewStageEmails(e.target.value)}
+            placeholder="Reviewer emails (comma-separated, optional)"
+            className="h-9 px-2.5 rounded border border-[#D8CBB8] bg-[#FBF9F5]"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (!newStageName.trim()) return;
+              const parsedEmails = newStageEmails
+                .split(',')
+                .map((e) => e.trim().toLowerCase())
+                .filter(Boolean);
+              setWorkflowStages((prev) => [
+                ...prev,
+                {
+                  id: `stage-${Date.now().toString(36)}`,
+                  stageOrder: prev.length + 1,
+                  name: newStageName.trim(),
+                  allowedRoles: newStageRole === 'STAFF' ? ['STAFF', 'ADMIN'] : ['ADMIN'],
+                  reviewerEmails: parsedEmails,
+                  updatedAt: new Date().toISOString(),
+                },
+              ]);
+              setNewStageName('');
+              setNewStageEmails('');
+            }}
+            className="h-9 gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Stage
+          </Button>
+        </div>
+
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            isLoading={savingWorkflow}
+            onClick={handleSaveWorkflowStages}
+            className="text-xs gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            Save Workflow Stages
+          </Button>
+        </div>
+      </section>
 
       {/* Settings Audit History */}
       <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-3">

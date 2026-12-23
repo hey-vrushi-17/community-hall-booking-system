@@ -10,6 +10,7 @@ import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-ban
 import { VenueAccessCard } from '@/components/halls/venue-access-card';
 import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
 import { BookingPassCard } from '@/components/halls/booking-pass-card';
+import { EventPlanningWorkspace } from '@/components/halls/event-planning-workspace';
 import { AuditEvent, Booking, DocumentTemplate, MultiBookingGroup, RecurringBookingSeries } from '@/types';
 import { formatRecurrenceLabel } from '@/lib/utils/recurrence';
 import { Button } from '@/components/ui/button';
@@ -49,12 +50,17 @@ export function TrackRequestClient() {
   const { lang } = useLanguage();
 
   React.useEffect(() => {
-    if (!booking) {
-      setTemplates([]);
-      setExpandedTemplateId(null);
-      return;
-    }
     let active = true;
+    if (!booking) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setTemplates([]);
+        setExpandedTemplateId(null);
+      });
+      return () => {
+        active = false;
+      };
+    }
     fetch(
       `/api/templates?bookingId=${encodeURIComponent(booking.id)}&hallId=${encodeURIComponent(
         booking.hallId
@@ -169,9 +175,15 @@ export function TrackRequestClient() {
     fetchBooking(refInput);
   };
 
-  const hoursUntilStart = booking
-    ? (new Date(booking.startTime).getTime() - Date.now()) / (1000 * 60 * 60)
-    : -1;
+  const [nowMs, setNowMs] = React.useState<number>(0);
+  React.useEffect(() => {
+    Promise.resolve().then(() => setNowMs(Date.now()));
+  }, [booking?.id]);
+
+  const hoursUntilStart =
+    booking && nowMs > 0
+      ? (new Date(booking.startTime).getTime() - nowMs) / (1000 * 60 * 60)
+      : -1;
   const canRequestChange =
     Boolean(booking) &&
     (booking?.status === 'PENDING' || booking?.status === 'APPROVED') &&
@@ -577,6 +589,7 @@ export function TrackRequestClient() {
           {booking.status === 'APPROVED' && (
             <div className="p-6 bg-white space-y-4">
               <BookingPassCard booking={booking} />
+              <EventPlanningWorkspace booking={booking} defaultExpanded />
               <CalendarExportButtons booking={booking} />
               <VenueAccessCard bookingId={booking.id} bookingStatus={booking.status} />
               <DepositTrackingCard

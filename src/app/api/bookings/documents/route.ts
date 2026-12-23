@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import { getAdminSession } from '@/lib/auth/admin-auth';
-import { getBookingById, getBookingDocuments } from '@/lib/services/booking-store';
+import { getBookingById } from '@/lib/services/booking-store';
+import {
+  attachReplacementDocument,
+  getBookingDocumentsWithStatus,
+} from '@/lib/services/document-verification-service';
 
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_MIME_TYPES = new Set([
@@ -112,6 +116,9 @@ export async function POST(request: NextRequest) {
         upsert: false,
       });
 
+    const bookingId = formData.get('bookingId')?.toString().trim() || '';
+    const requirementLabel = formData.get('requirementLabel')?.toString().trim() || undefined;
+
     if (uploadError) {
       console.error('Supabase storage upload error:', uploadError);
       return NextResponse.json(
@@ -120,15 +127,55 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const uploadedDoc = {
+      id,
+      name: file.name,
+      path: storagePath,
+      size: file.size,
+      mimeType: file.type,
+      requirementLabel,
+      verificationStatus: 'PENDING_REVIEW' as const,
+    };
+
+    if (bookingId) {
+      const booking = await getBookingById(bookingId);
+      if (!booking) {
+        return NextResponse.json({ error: 'Booking not found.' }, { status: 404 });
+      }
+      const adminSession = await getAdminSession();
+      let actorEmail = adminSession.user?.email || '';
+      let isAuthorized = adminSession.isAuthenticated;
+
+      if (!isAuthorized) {
+        const supabase = await createClient();
+        const { data: authData } = supabase
+          ? await supabase.auth.getUser()
+          : { data: { user: null } };
+        const user = authData?.user;
+        if (
+          user &&
+          ((booking.userId && user.id === booking.userId) ||
+            (user.email && user.email.toLowerCase() === booking.requesterEmail.toLowerCase()))
+        ) {
+          isAuthorized = true;
+          actorEmail = user.email || booking.requesterEmail;
+        }
+      }
+      if (!isAuthorized) {
+        return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+      }
+
+      const attached = await attachReplacementDocument({
+        bookingId,
+        document: uploadedDoc,
+        actorEmail: actorEmail || booking.requesterEmail,
+      });
+      return NextResponse.json({ document: attached }, { status: 201 });
+    }
+
     return NextResponse.json(
       {
-        document: {
-          id,
-          name: file.name,
-          path: storagePath,
-          size: file.size,
-          mimeType: file.type,
-        },
+        document: uploadedDoc,
       },
       { status: 201 }
     );
@@ -181,7 +228,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const docs = await getBookingDocuments(bookingId);
+    const docs = await getBookingDocumentsWithStatus(bookingId);
     if (!docPath) {
       return NextResponse.json({ documents: docs }, { headers: { 'Cache-Control': 'no-store' } });
     }

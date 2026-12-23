@@ -173,3 +173,30 @@ CivicSpaces generates PDF booking confirmations, payment receipts, printable HTM
   - `GET /api/bookings/[id]/receipt?format=pdf|html` — Generates a fee and payment receipt PDF or printable layout.
   - `GET /api/bookings/documents/history` — Lists available and generated digital documents for the signed-in user's **My Bookings** portal.
 - **Security**: All private document endpoints require authentication, verify booking ownership or `ADMIN` role on the server, fetch live database records on each request, and omit personal data from URLs.
+
+## Online Payments Setup (Razorpay / Stripe)
+
+CivicSpaces supports **Razorpay (INR)** as the primary regional payment gateway for India (`Asia/Kolkata`) with Stripe supported as an optional fallback:
+
+- **Server Environment Variables**:
+  - `RAZORPAY_KEY_ID` — Razorpay Key ID (used to create server orders and initialize Razorpay Checkout).
+  - `RAZORPAY_KEY_SECRET` — Server-only secret used for Orders API authentication, HMAC-SHA256 payment signature verification (`POST /api/payments/verify`), and issuing refunds (`POST /api/admin/bookings/[id]/refund`).
+  - `RAZORPAY_WEBHOOK_SECRET` — Server-only secret for verifying `X-Razorpay-Signature` on `POST /api/payments/webhook` (`payment.captured` and `payment.failed`).
+- **Security & Idempotency**:
+  - Order amounts are calculated strictly on the server from live hall rates and deposit rules.
+  - Payment status (`UNPAID`, `DEPOSIT_PAID`, `PAID`, `PARTIALLY_REFUNDED`, `REFUNDED`) is stored separately from booking status (`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`).
+  - Duplicate charges and duplicate webhooks are prevented via `provider_payment_intent_id` idempotency checks in `booking_payments`.
+
+## Location-Based Hall Discovery (Maps)
+
+- Set `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (restricted by HTTP referrer in Google Cloud Console) to enable Google Maps JS API markers on `/halls` Map View.
+- When `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is unset, `/halls` automatically provides an interactive regional coordinate map alongside the full **List View** and Google Maps directions links.
+
+## Multilingual Support & Adding Languages
+
+CivicSpaces supports **English (`en`)**, **Hindi (`hi`)**, **Marathi (`mr`)**, and **Kannada (`kn`)**, remembering the user's preference in `localStorage` and cookies (`civicspaces_lang`) and loading `Noto_Sans_Devanagari` for Devanagari scripts.
+
+To add a new language:
+1. Add the ISO language code to `AppLanguage` and `LOCALE_MAP` in `src/lib/i18n/language-context.tsx`, and add its key-value strings to `TRANSLATIONS`.
+2. Add the corresponding entries to `LANGUAGE_LABELS`, `STATUS_NOTICES`, `PAYMENT_INSTRUCTIONS`, `VENUE_POLICY_UI`, and `SUBMISSION_API_MESSAGES` in `src/lib/i18n/notices.ts`.
+3. Add the language button to the selector in `src/components/layout/civic-header.tsx` and, if needed, load the script font in `src/app/layout.tsx`.

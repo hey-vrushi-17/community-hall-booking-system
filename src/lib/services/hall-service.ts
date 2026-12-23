@@ -364,6 +364,8 @@ export async function createHall(data: Partial<Hall>, actor?: ActorInfo): Promis
     location: data.location?.trim() || 'Central District',
     address: data.address?.trim() || 'Civic Center Way',
     neighborhood: data.neighborhood?.trim() || 'Central',
+    latitude: data.latitude ?? null,
+    longitude: data.longitude ?? null,
     amenities: Array.isArray(data.amenities) ? data.amenities : [],
     images:
       data.images && data.images.length > 0
@@ -387,6 +389,10 @@ export async function createHall(data: Partial<Hall>, actor?: ActorInfo): Promis
       close: '22:00',
       days: 'Monday through Sunday',
     },
+    setupBufferMinutes:
+      typeof data.setupBufferMinutes === 'number' ? data.setupBufferMinutes : 0,
+    cleaningBufferMinutes:
+      typeof data.cleaningBufferMinutes === 'number' ? data.cleaningBufferMinutes : 0,
     accessibility:
       data.accessibility ||
       deriveDefaultAccessibilityForHall({
@@ -423,6 +429,8 @@ export async function createHall(data: Partial<Hall>, actor?: ActorInfo): Promis
         is_active: newHall.isActive,
         rules_and_policies: newHall.rulesAndPolicies,
         operating_hours: newHall.operatingHours,
+        setup_buffer_minutes: newHall.setupBufferMinutes ?? 0,
+        cleaning_buffer_minutes: newHall.cleaningBufferMinutes ?? 0,
         accessibility_details: newHall.accessibility,
       })
       .select('*')
@@ -478,10 +486,21 @@ export async function updateHall(
     if (updates.neighborhood !== undefined) payload.neighborhood = updates.neighborhood;
     if (updates.amenities !== undefined) payload.amenities = updates.amenities;
     if (updates.images !== undefined) payload.images = updates.images;
+    if (updates.panoramicImages !== undefined) payload.panoramic_images = updates.panoramicImages;
+    if (updates.floorPlanUrl !== undefined) payload.floor_plan_url = updates.floorPlanUrl;
+    if (updates.floorPlanZones !== undefined) payload.floor_plan_zones = updates.floorPlanZones;
+    if (updates.latitude !== undefined) payload.latitude = updates.latitude;
+    if (updates.longitude !== undefined) payload.longitude = updates.longitude;
     if (updates.featured !== undefined) payload.featured = updates.featured;
     if (updates.isActive !== undefined) payload.is_active = updates.isActive;
     if (updates.rulesAndPolicies !== undefined) payload.rules_and_policies = updates.rulesAndPolicies;
     if (updates.operatingHours !== undefined) payload.operating_hours = updates.operatingHours;
+    if (updates.setupBufferMinutes !== undefined) {
+      payload.setup_buffer_minutes = Number(updates.setupBufferMinutes);
+    }
+    if (updates.cleaningBufferMinutes !== undefined) {
+      payload.cleaning_buffer_minutes = Number(updates.cleaningBufferMinutes);
+    }
     if (updates.accessibility !== undefined) payload.accessibility_details = updates.accessibility;
 
     const { data, error } = await supabase

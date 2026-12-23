@@ -415,11 +415,18 @@ class BookingDataStore {
 
       const insertPayload = {
         ...baseInsertPayload,
+        accessibility_request: data.accessibilityRequest?.trim() || null,
         room_layout: data.roomLayout || null,
         setup_minutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
         cleanup_minutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
         equipment_requests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
-        preferred_language: (data.preferredLanguage === 'kn' ? 'kn' : 'en') as 'en' | 'kn',
+        preferred_language: (
+          data.preferredLanguage === 'hi' ||
+          data.preferredLanguage === 'mr' ||
+          data.preferredLanguage === 'kn'
+            ? data.preferredLanguage
+            : 'en'
+        ) as 'en' | 'hi' | 'mr' | 'kn',
         reminder_enabled: data.reminderEnabled !== false,
         reminder_lead_hours:
           typeof data.reminderLeadHours === 'number' ? data.reminderLeadHours : null,
@@ -552,7 +559,7 @@ class BookingDataStore {
         setupMinutes: insertPayload.setup_minutes,
         cleanupMinutes: insertPayload.cleanup_minutes,
         equipmentRequests: insertPayload.equipment_requests,
-        preferredLanguage: insertPayload.preferred_language as 'en' | 'kn',
+        preferredLanguage: insertPayload.preferred_language as 'en' | 'hi' | 'mr' | 'kn',
         reminderEnabled: insertPayload.reminder_enabled,
         reminderLeadHours: insertPayload.reminder_lead_hours,
         startTime: startDateTime,
@@ -582,11 +589,17 @@ class BookingDataStore {
       eventType: data.eventType,
       expectedAttendees: Number(data.expectedAttendees),
       specialRequests: data.specialRequests?.trim() || null,
+      accessibilityRequest: data.accessibilityRequest?.trim() || null,
       roomLayout: data.roomLayout || null,
       setupMinutes: typeof data.setupMinutes === 'number' ? data.setupMinutes : 30,
       cleanupMinutes: typeof data.cleanupMinutes === 'number' ? data.cleanupMinutes : 30,
       equipmentRequests: (data.equipmentRequests || []).filter((e) => e.quantity > 0),
-      preferredLanguage: data.preferredLanguage === 'kn' ? 'kn' : 'en',
+      preferredLanguage:
+        data.preferredLanguage === 'hi' ||
+        data.preferredLanguage === 'mr' ||
+        data.preferredLanguage === 'kn'
+          ? data.preferredLanguage
+          : 'en',
       reminderEnabled: data.reminderEnabled !== false,
       reminderLeadHours:
         typeof data.reminderLeadHours === 'number' ? data.reminderLeadHours : null,
@@ -614,8 +627,10 @@ class BookingDataStore {
         attendees: newBooking.expectedAttendees,
         startTime: startDateTime,
         endTime: endDateTime,
+        documents: data.documents || [],
       },
     });
+    newBooking.documents = data.documents || [];
 
     return newBooking;
   }
@@ -811,6 +826,9 @@ class BookingDataStore {
     try {
       const bStart = new Date(booking.startTime).getTime();
       const bEnd = new Date(booking.endTime).getTime();
+      const hall = await getHallById(booking.hallId);
+      const setupBufferMs = Math.max(0, hall?.setupBufferMinutes ?? 0) * 60_000;
+      const cleaningBufferMs = Math.max(0, hall?.cleaningBufferMinutes ?? 0) * 60_000;
 
       const existingBookings = await this.getBookingsForHall(booking.hallId);
       const conflictBookings = existingBookings.filter((existing) => {
@@ -819,14 +837,19 @@ class BookingDataStore {
         }
         const existingStart = new Date(existing.startTime).getTime();
         const existingEnd = new Date(existing.endTime).getTime();
-        return bStart < existingEnd && bEnd > existingStart;
+        return (
+          bStart < existingEnd + cleaningBufferMs &&
+          bEnd > existingStart - setupBufferMs
+        );
       });
 
       if (conflictBookings.length > 0) {
         return {
           success: false,
           error:
-            'Cannot approve booking: A conflicting approved event already exists for this time slot.',
+            setupBufferMs > 0 || cleaningBufferMs > 0
+              ? 'Cannot approve booking: Conflicts with an approved event or its setup/cleaning buffer period.'
+              : 'Cannot approve booking: A conflicting approved event already exists for this time slot.',
           conflictBookings,
         };
       }

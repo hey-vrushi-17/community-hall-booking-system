@@ -10,6 +10,7 @@ import { getVenueAccessForHall } from '@/lib/services/venue-access-service';
 import { normalizeLanguage } from '@/lib/i18n/notices';
 import { formatDateInAppTz, formatTimeInAppTz, getTimezoneLabel } from '@/lib/utils/timezone';
 import { EmailDispatchResult } from '@/lib/services/email-service';
+import { notifyEventReminder } from '@/lib/services/in-app-notification-service';
 
 function escapeHtml(value: string): string {
   return value
@@ -23,13 +24,13 @@ function escapeHtml(value: string): string {
 const runtimeReminderSentSet = new Map<string, string>();
 const runtimeReminderPrefs = new Map<
   string,
-  { reminderEnabled: boolean; reminderLeadHours: number | null; preferredLanguage: 'en' | 'kn' }
+  { reminderEnabled: boolean; reminderLeadHours: number | null; preferredLanguage: 'en' | 'hi' | 'mr' | 'kn' }
 >();
 
 export function getEffectiveReminderPrefs(booking: Booking): {
   reminderEnabled: boolean;
   reminderLeadHours: number | null;
-  preferredLanguage: 'en' | 'kn';
+  preferredLanguage: 'en' | 'hi' | 'mr' | 'kn';
 } {
   const override = runtimeReminderPrefs.get(booking.id);
   return {
@@ -44,13 +45,13 @@ export async function updateBookingNotificationPreferences(
   prefs: {
     reminderEnabled?: boolean;
     reminderLeadHours?: number | null;
-    preferredLanguage?: 'en' | 'kn';
+    preferredLanguage?: 'en' | 'hi' | 'mr' | 'kn';
   },
   actorEmail?: string
 ): Promise<{
   reminderEnabled: boolean;
   reminderLeadHours: number | null;
-  preferredLanguage: 'en' | 'kn';
+  preferredLanguage: 'en' | 'hi' | 'mr' | 'kn';
 }> {
   const current = getEffectiveReminderPrefs(booking);
   const next = {
@@ -340,6 +341,12 @@ export async function processDueEventReminders(nowDate: Date = new Date()): Prom
     runtimeReminderSentSet.set(booking.id, nowIso);
     processedBookingIds.push(booking.id);
     if (emailResult.sent) sentCount++;
+
+    try {
+      await notifyEventReminder(booking, leadHours);
+    } catch {
+      // Non-blocking in-app notification
+    }
 
     if (isSupabaseConfigured()) {
       try {

@@ -24,6 +24,15 @@ function sanitizeSlotForPublicCalendar(slot: TimeSlot): TimeSlot {
       bookingStatus: 'APPROVED',
     };
   }
+  if (slot.conflictReason === 'BUFFER_PERIOD') {
+    return {
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      isAvailable: false,
+      conflictReason: 'BUFFER_PERIOD',
+      conflictDetails: slot.conflictDetails || 'Setup / Cleaning Buffer',
+    };
+  }
   if (slot.conflictReason === 'MAINTENANCE_WINDOW') {
     return {
       startTime: slot.startTime,

@@ -4,12 +4,19 @@ import { isSupabaseConfigured } from '@/lib/supabase/config';
 import {
   bookingStore,
   createBookingRequest,
+  getBookingById,
   getBookingByReference,
+  rejectBooking,
 } from '@/lib/services/booking-store';
 import { checkSlotAvailability } from '@/lib/services/availability-service';
 import { getHallById } from '@/lib/services/hall-service';
 import { calculateBookingFeeSummary } from '@/lib/config/compliance-config';
 import { zonedLocalToUtcDate } from '@/lib/utils/timezone';
+import { sendBookingNotificationEmail } from '@/lib/services/email-service';
+import {
+  notifyCustomerBookingApproved,
+  notifyCustomerBookingRejected,
+} from '@/lib/services/in-app-notification-service';
 
 interface DatabaseMultiBookingRow {
   id: string;
@@ -22,15 +29,32 @@ interface DatabaseMultiBookingRow {
   event_name: string;
   event_type: string;
   expected_attendees: number;
+  combined_capacity?: number | null;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
   items: MultiBookingItem[] | null;
   total_base_rental_fee: number;
   total_security_deposit: number;
   combined_estimated_total: number;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  decision_notes?: string | null;
   created_at: string;
   updated_at: string;
 }
 
+function deriveGroupStatus(
+  items: MultiBookingItem[],
+  explicitStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | null
+): 'PENDING' | 'APPROVED' | 'REJECTED' {
+  if (items.length > 0) {
+    if (items.every((it) => it.status === 'APPROVED')) return 'APPROVED';
+    if (items.every((it) => it.status === 'REJECTED')) return 'REJECTED';
+  }
+  return explicitStatus || 'PENDING';
+}
+
 function mapMultiBookingRow(row: DatabaseMultiBookingRow): MultiBookingGroup {
+  const items = Array.isArray(row.items) ? row.items : [];
   return {
     id: row.id,
     groupReference: row.group_reference,
@@ -42,10 +66,18 @@ function mapMultiBookingRow(row: DatabaseMultiBookingRow): MultiBookingGroup {
     eventName: row.event_name,
     eventType: row.event_type,
     expectedAttendees: Number(row.expected_attendees),
-    items: Array.isArray(row.items) ? row.items : [],
+    combinedCapacity:
+      typeof row.combined_capacity === 'number' && row.combined_capacity > 0
+        ? row.combined_capacity
+        : undefined,
+    status: deriveGroupStatus(items, row.status),
+    items,
     totalBaseRentalFee: Number(row.total_base_rental_fee),
     totalSecurityDeposit: Number(row.total_security_deposit),
     combinedEstimatedTotal: Number(row.combined_estimated_total),
+    reviewedBy: row.reviewed_by || null,
+    reviewedAt: row.reviewed_at || null,
+    decisionNotes: row.decision_notes || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -83,6 +115,21 @@ async function reconstructMultiGroupsFromAuditLogs(): Promise<MultiBookingGroup[
   );
 }
 
+async function refreshGroupItems(group: MultiBookingGroup): Promise<MultiBookingGroup> {
+  const refreshedItems = await Promise.all(
+    group.items.map(async (item) => {
+      const live = await getBookingByReference(item.referenceNumber);
+      return live ? { ...item, status: live.status } : item;
+    })
+  );
+
+  return {
+    ...group,
+    items: refreshedItems,
+    status: deriveGroupStatus(refreshedItems, group.status),
+  };
+}
+
 export async function getMultiBookingGroupByReference(
   groupReference: string
 ): Promise<MultiBookingGroup | null> {
@@ -111,19 +158,74 @@ export async function getMultiBookingGroupByReference(
   }
 
   if (!group) return null;
+  return refreshGroupItems(group);
+}
 
-  // Refresh live status of each child booking
-  const refreshedItems = await Promise.all(
-    group.items.map(async (item) => {
-      const live = await getBookingByReference(item.referenceNumber);
-      return live ? { ...item, status: live.status } : item;
-    })
+export async function getMultiBookingGroupById(
+  id: string
+): Promise<MultiBookingGroup | null> {
+  let group: MultiBookingGroup | null = null;
+  if (isSupabaseConfigured()) {
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      const { data, error } = await adminClient
+        .from('multi_booking_groups')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (!error && data) {
+        group = mapMultiBookingRow(data as unknown as DatabaseMultiBookingRow);
+      } else if (error && !isMissingTableError(error)) {
+        console.error('Multi-booking fetch by id error:', error);
+      }
+    }
+  }
+
+  if (!group) {
+    const fromAudit = await reconstructMultiGroupsFromAuditLogs();
+    group = fromAudit.find((g) => g.id === id) || null;
+  }
+
+  if (!group) return null;
+  return refreshGroupItems(group);
+}
+
+export async function listAllMultiBookingGroups(): Promise<MultiBookingGroup[]> {
+  let groups: MultiBookingGroup[] = [];
+
+  if (isSupabaseConfigured()) {
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      const { data, error } = await adminClient
+        .from('multi_booking_groups')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        groups = (data as unknown as DatabaseMultiBookingRow[]).map(mapMultiBookingRow);
+      } else if (error && !isMissingTableError(error)) {
+        console.error('List multi-bookings error:', error);
+      }
+    }
+  }
+
+  if (groups.length === 0) {
+    groups = await reconstructMultiGroupsFromAuditLogs();
+  }
+
+  return Promise.all(groups.map(refreshGroupItems));
+}
+
+export async function listMultiBookingGroupsForUser(
+  userId?: string | null,
+  userEmail?: string | null
+): Promise<MultiBookingGroup[]> {
+  const all = await listAllMultiBookingGroups();
+  const emailLower = userEmail?.trim().toLowerCase() || '';
+  return all.filter(
+    (g) =>
+      (userId && g.userId === userId) ||
+      (emailLower && g.requesterEmail.toLowerCase() === emailLower)
   );
-
-  return {
-    ...group,
-    items: refreshedItems,
-  };
 }
 
 export async function createMultiBookingApplication(params: {
@@ -153,6 +255,7 @@ export async function createMultiBookingApplication(params: {
   const resolvedSlots: Array<{
     hallId: string;
     hallName: string;
+    hallCapacity: number;
     hourlyRate: number;
     bookingDate: string;
     startTime: string;
@@ -165,15 +268,31 @@ export async function createMultiBookingApplication(params: {
     estimatedTotal: number;
   }> = [];
 
+  const distinctHallCapacities = new Map<string, number>();
   for (let i = 0; i < params.slots.length; i++) {
     const slot = params.slots[i];
     const hall = await getHallById(slot.hallId);
     if (!hall || !hall.isActive) {
       throw new Error(`Slot #${i + 1}: Selected community hall is not active or does not exist.`);
     }
-    if (params.expectedAttendees > hall.capacity) {
+    distinctHallCapacities.set(hall.id, hall.capacity);
+  }
+  const combinedCapacity = Array.from(distinctHallCapacities.values()).reduce(
+    (sum, cap) => sum + cap,
+    0
+  );
+
+  for (let i = 0; i < params.slots.length; i++) {
+    const slot = params.slots[i];
+    const hall = await getHallById(slot.hallId);
+    if (!hall || !hall.isActive) {
+      throw new Error(`Slot #${i + 1}: Selected community hall is not active or does not exist.`);
+    }
+    const maxCapacityForRequest =
+      distinctHallCapacities.size > 1 ? combinedCapacity : hall.capacity;
+    if (params.expectedAttendees > maxCapacityForRequest) {
       throw new Error(
-        `Slot #${i + 1}: Expected attendees (${params.expectedAttendees}) exceeds ${hall.name} capacity (${hall.capacity}).`
+        `Slot #${i + 1}: Expected attendees (${params.expectedAttendees}) exceeds capacity (${maxCapacityForRequest}).`
       );
     }
 
@@ -210,6 +329,7 @@ export async function createMultiBookingApplication(params: {
     resolvedSlots.push({
       hallId: hall.id,
       hallName: hall.name,
+      hallCapacity: hall.capacity,
       hourlyRate: hall.hourlyRate,
       bookingDate: slot.bookingDate,
       startTime: slot.startTime,
@@ -236,7 +356,7 @@ export async function createMultiBookingApplication(params: {
         requesterOrg: params.requesterOrg || '',
         eventName: `${params.eventName} [${groupReference}]`,
         eventType: params.eventType as Parameters<typeof createBookingRequest>[0]['eventType'],
-        expectedAttendees: params.expectedAttendees,
+        expectedAttendees: Math.min(params.expectedAttendees, s.hallCapacity),
         bookingDate: s.bookingDate,
         startTime: s.startTime,
         endTime: s.endTime,
@@ -287,6 +407,8 @@ export async function createMultiBookingApplication(params: {
     eventName: params.eventName.trim(),
     eventType: params.eventType,
     expectedAttendees: params.expectedAttendees,
+    combinedCapacity,
+    status: 'PENDING',
     items,
     totalBaseRentalFee,
     totalSecurityDeposit,
@@ -309,6 +431,8 @@ export async function createMultiBookingApplication(params: {
         event_name: group.eventName,
         event_type: group.eventType,
         expected_attendees: group.expectedAttendees,
+        combined_capacity: combinedCapacity,
+        status: 'PENDING',
         items: group.items,
         total_base_rental_fee: group.totalBaseRentalFee,
         total_security_deposit: group.totalSecurityDeposit,
@@ -330,4 +454,206 @@ export async function createMultiBookingApplication(params: {
   });
 
   return group;
+}
+
+export async function approveMultiBookingGroupAtomically(
+  groupId: string,
+  reviewedBy: string,
+  decisionNotes?: string,
+  reviewerId?: string | null
+): Promise<{ success: boolean; group?: MultiBookingGroup; error?: string }> {
+  const existing = await getMultiBookingGroupById(groupId);
+  if (!existing) {
+    return { success: false, error: 'Multi-hall booking group not found.' };
+  }
+
+  const notes =
+    decisionNotes?.trim() || 'Approved atomically as multi-hall group application.';
+
+  if (isSupabaseConfigured()) {
+    const adminClient = createAdminClient();
+    if (!adminClient) {
+      return { success: false, error: 'Supabase admin client is unavailable.' };
+    }
+
+    const { data: rpcRow, error: rpcError } = await adminClient.rpc(
+      'approve_multi_booking_group_tx',
+      {
+        p_group_id: groupId,
+        p_admin_id: toNullableUuid(reviewerId),
+        p_notes: notes,
+        p_actor_email: reviewedBy,
+      }
+    );
+
+    if (rpcError) {
+      return {
+        success: false,
+        error: rpcError.message || 'Atomic multi-hall approval failed due to a conflict.',
+      };
+    }
+
+    const updated =
+      (Array.isArray(rpcRow) ? rpcRow[0] : rpcRow)
+        ? mapMultiBookingRow((Array.isArray(rpcRow) ? rpcRow[0] : rpcRow) as DatabaseMultiBookingRow)
+        : await getMultiBookingGroupById(groupId);
+
+    if (updated) {
+      for (const item of updated.items) {
+        const b = await getBookingById(item.bookingId);
+        if (b && b.status === 'APPROVED') {
+          await sendBookingNotificationEmail('APPROVED', b).catch(() => undefined);
+          await notifyCustomerBookingApproved(b).catch(() => undefined);
+        }
+      }
+    }
+
+    return updated
+      ? { success: true, group: updated }
+      : { success: false, error: 'Approved multi-hall group could not be reloaded.' };
+  }
+
+  // In-memory atomic verification: check all slots first before approving any
+  const childBookings = await Promise.all(
+    existing.items.map((item) => getBookingById(item.bookingId))
+  );
+
+  for (let i = 0; i < childBookings.length; i++) {
+    const child = childBookings[i];
+    if (!child) {
+      return {
+        success: false,
+        error: `Child booking ${existing.items[i]?.referenceNumber || ''} was not found.`,
+      };
+    }
+    if (child.status === 'CANCELLED' || child.status === 'REJECTED') {
+      return {
+        success: false,
+        error: `Cannot approve group atomically: ${child.referenceNumber} is ${child.status}.`,
+      };
+    }
+    if (child.status !== 'APPROVED') {
+      const avail = await checkSlotAvailability(
+        child.hallId,
+        new Date(child.startTime),
+        new Date(child.endTime)
+      );
+      if (!avail.isAvailable) {
+        return {
+          success: false,
+          error: `Cannot approve group atomically: ${child.hallName} (${existing.items[i].bookingDate} ${existing.items[i].startTime}–${existing.items[i].endTime}) is unavailable — ${avail.message}`,
+        };
+      }
+    }
+  }
+
+  // All verified clear: approve every child booking
+  const nowIso = new Date().toISOString();
+  for (const child of childBookings) {
+    if (!child || child.status === 'APPROVED') continue;
+    const res = await bookingStore.approveBookingWithConcurrencyCheck(
+      child.id,
+      reviewedBy,
+      notes,
+      reviewerId
+    );
+    if (!res.success) {
+      return {
+        success: false,
+        error: res.error || `Failed to approve ${child.referenceNumber}.`,
+      };
+    }
+    if (res.booking) {
+      await sendBookingNotificationEmail('APPROVED', res.booking).catch(() => undefined);
+      await notifyCustomerBookingApproved(res.booking).catch(() => undefined);
+    }
+  }
+
+  const approvedGroup: MultiBookingGroup = {
+    ...existing,
+    status: 'APPROVED',
+    items: existing.items.map((it) => ({ ...it, status: 'APPROVED' })),
+    reviewedBy: reviewedBy,
+    reviewedAt: nowIso,
+    decisionNotes: notes,
+    updatedAt: nowIso,
+  };
+
+  await bookingStore.recordAuditEvent({
+    actorId: toNullableUuid(reviewerId),
+    actorEmail: reviewedBy,
+    action: 'APPROVE_MULTI_BOOKING_GROUP',
+    entityType: 'MultiBooking',
+    entityId: approvedGroup.id,
+    summary: `Atomically approved multi-hall group ${approvedGroup.groupReference}`,
+    metadata: { multiBookingGroup: approvedGroup },
+  });
+
+  return { success: true, group: approvedGroup };
+}
+
+export async function rejectMultiBookingGroup(
+  groupId: string,
+  reviewedBy: string,
+  decisionNotes: string,
+  reviewerId?: string | null
+): Promise<{ success: boolean; group?: MultiBookingGroup; error?: string }> {
+  const existing = await getMultiBookingGroupById(groupId);
+  if (!existing) {
+    return { success: false, error: 'Multi-hall booking group not found.' };
+  }
+
+  const notes = decisionNotes?.trim() || 'Declined by municipal facility administrator.';
+  for (const item of existing.items) {
+    const child = await getBookingById(item.bookingId);
+    if (child && child.status === 'PENDING') {
+      const res = await rejectBooking(child.id, reviewedBy, notes, reviewerId);
+      if (res.booking) {
+        await sendBookingNotificationEmail('DECLINED', res.booking).catch(() => undefined);
+        await notifyCustomerBookingRejected(res.booking, notes).catch(() => undefined);
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const rejectedGroup: MultiBookingGroup = {
+    ...existing,
+    status: 'REJECTED',
+    items: existing.items.map((it) =>
+      it.status === 'PENDING' ? { ...it, status: 'REJECTED' } : it
+    ),
+    reviewedBy,
+    reviewedAt: nowIso,
+    decisionNotes: notes,
+    updatedAt: nowIso,
+  };
+
+  if (isSupabaseConfigured()) {
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      await adminClient
+        .from('multi_booking_groups')
+        .update({
+          status: 'REJECTED',
+          items: rejectedGroup.items,
+          reviewed_by: toNullableUuid(reviewerId),
+          reviewed_at: nowIso,
+          decision_notes: notes,
+          updated_at: nowIso,
+        })
+        .eq('id', groupId);
+    }
+  }
+
+  await bookingStore.recordAuditEvent({
+    actorId: toNullableUuid(reviewerId),
+    actorEmail: reviewedBy,
+    action: 'REJECT_MULTI_BOOKING_GROUP',
+    entityType: 'MultiBooking',
+    entityId: rejectedGroup.id,
+    summary: `Declined multi-hall group ${rejectedGroup.groupReference}`,
+    metadata: { multiBookingGroup: rejectedGroup },
+  });
+
+  return { success: true, group: rejectedGroup };
 }

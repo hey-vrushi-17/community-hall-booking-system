@@ -6,6 +6,7 @@ import {
   MaintenanceStatus,
   Role,
   AuditEvent,
+  FloorPlanZone,
   VenueAccessibilityDetails,
 } from '@/types';
 import { deriveDefaultAccessibilityForHall } from '@/lib/utils/accessibility';
@@ -27,6 +28,15 @@ export interface DatabaseHallRow {
     alt: string;
     credit?: string;
   }[];
+  panoramic_images?: {
+    url: string;
+    alt: string;
+    label?: string;
+  }[] | null;
+  floor_plan_url?: string | null;
+  floor_plan_zones?: FloorPlanZone[] | null;
+  latitude?: number | null;
+  longitude?: number | null;
   featured: boolean;
   is_active: boolean;
   rules_and_policies: string[];
@@ -35,6 +45,8 @@ export interface DatabaseHallRow {
     close: string;
     days: string;
   };
+  setup_buffer_minutes?: number | null;
+  cleaning_buffer_minutes?: number | null;
   accessibility_details?: VenueAccessibilityDetails | null;
   created_at: string;
   updated_at: string;
@@ -53,6 +65,7 @@ export interface DatabaseBookingRow {
   event_type: string;
   expected_attendees: number;
   special_requests: string | null;
+  accessibility_request?: string | null;
   room_layout?: 'THEATER' | 'CLASSROOM' | 'BANQUET' | 'U_SHAPE' | 'OPEN_FLOOR' | null;
   setup_minutes?: number | null;
   cleanup_minutes?: number | null;
@@ -60,7 +73,7 @@ export interface DatabaseBookingRow {
     id: 'tables' | 'chairs' | 'microphones' | 'projector' | 'podium';
     quantity: number;
   }> | null;
-  preferred_language?: 'en' | 'kn' | null;
+  preferred_language?: 'en' | 'hi' | 'mr' | 'kn' | null;
   reminder_enabled?: boolean | null;
   reminder_lead_hours?: number | null;
   reminder_sent_at?: string | null;
@@ -133,6 +146,11 @@ export function mapHallFromDb(row: DatabaseHallRow): Hall {
     neighborhood: row.neighborhood,
     amenities: Array.isArray(row.amenities) ? row.amenities : [],
     images: Array.isArray(row.images) ? row.images : [],
+    panoramicImages: Array.isArray(row.panoramic_images) ? row.panoramic_images : [],
+    floorPlanUrl: row.floor_plan_url ?? null,
+    floorPlanZones: Array.isArray(row.floor_plan_zones) ? row.floor_plan_zones : [],
+    latitude: typeof row.latitude === 'number' ? row.latitude : null,
+    longitude: typeof row.longitude === 'number' ? row.longitude : null,
     featured: Boolean(row.featured),
     isActive: Boolean(row.is_active),
     rulesAndPolicies: Array.isArray(row.rules_and_policies) ? row.rules_and_policies : [],
@@ -141,6 +159,10 @@ export function mapHallFromDb(row: DatabaseHallRow): Hall {
       close: '22:00',
       days: 'Monday through Sunday',
     },
+    setupBufferMinutes:
+      typeof row.setup_buffer_minutes === 'number' ? row.setup_buffer_minutes : 0,
+    cleaningBufferMinutes:
+      typeof row.cleaning_buffer_minutes === 'number' ? row.cleaning_buffer_minutes : 0,
     accessibility:
       row.accessibility_details ||
       deriveDefaultAccessibilityForHall({
@@ -168,6 +190,7 @@ export function mapBookingFromDb(row: DatabaseBookingRow, fallbackHallName?: str
     eventType: row.event_type,
     expectedAttendees: row.expected_attendees,
     specialRequests: row.special_requests,
+    accessibilityRequest: row.accessibility_request ?? null,
     roomLayout: row.room_layout ?? null,
     setupMinutes: typeof row.setup_minutes === 'number' ? row.setup_minutes : 30,
     cleanupMinutes: typeof row.cleanup_minutes === 'number' ? row.cleanup_minutes : 30,

@@ -330,6 +330,7 @@ export function AvailabilityChecker({
     (s) => s.isAvailable && !isSlotInPast(selectedDate, s.startTime)
   ).length;
   const bookedCount = slots.filter((s) => s.conflictReason === 'APPROVED_BOOKING').length;
+  const bufferCount = slots.filter((s) => s.conflictReason === 'BUFFER_PERIOD').length;
   const maintCount = slots.filter((s) => s.conflictReason === 'MAINTENANCE_WINDOW').length;
   const tzLabel = getTimezoneLabel();
   const canStepPrevDay = selectedDate > todayStr;
@@ -707,7 +708,7 @@ export function AvailabilityChecker({
         </div>
 
         {!isLoading && !error && slots.length > 0 && (
-          <div className="grid grid-cols-3 gap-3 py-3 bg-[#FBF9F5] p-3 rounded-md border border-[#E5DFD5] text-center text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 bg-[#FBF9F5] p-3 rounded-md border border-[#E5DFD5] text-center text-xs">
             <div>
               <span className="block text-[11px] text-[#615B52] uppercase font-semibold">Available</span>
               <span className="text-base font-bold text-[#1A3B2B]">{availableCount} hrs</span>
@@ -715,6 +716,10 @@ export function AvailabilityChecker({
             <div>
               <span className="block text-[11px] text-[#615B52] uppercase font-semibold">Booked</span>
               <span className="text-base font-bold text-[#B42318]">{bookedCount} hrs</span>
+            </div>
+            <div>
+              <span className="block text-[11px] text-[#615B52] uppercase font-semibold">Buffer</span>
+              <span className="text-base font-bold text-[#92400E]">{bufferCount} hrs</span>
             </div>
             <div>
               <span className="block text-[11px] text-[#615B52] uppercase font-semibold">Maintenance</span>
@@ -750,6 +755,7 @@ export function AvailabilityChecker({
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
             {slots.map((slot, index) => {
               const isApproved = slot.conflictReason === 'APPROVED_BOOKING';
+              const isBuffer = slot.conflictReason === 'BUFFER_PERIOD';
               const isMaintenance = slot.conflictReason === 'MAINTENANCE_WINDOW';
               const isPastSlot = isSlotInPast(selectedDate, slot.startTime);
               const isOpenAndSelectable = slot.isAvailable && !isPastSlot;
@@ -760,6 +766,8 @@ export function AvailabilityChecker({
                   className={`p-3 rounded-md border text-xs flex flex-col justify-between transition-colors ${
                     isApproved
                       ? 'bg-[#FEF3F2] border-[#FECDCA] text-[#912018]'
+                      : isBuffer
+                      ? 'bg-[#FEF9EC] border-[#FDE68A] text-[#92400E]'
                       : isMaintenance
                       ? 'bg-[#FAEEE8] border-[#F1CEBF] text-[#A63F1B]'
                       : isPastSlot
@@ -775,6 +783,13 @@ export function AvailabilityChecker({
                     {isApproved ? (
                       <Badge variant="danger" className="text-[10px] py-0 px-1.5">
                         Booked
+                      </Badge>
+                    ) : isBuffer ? (
+                      <Badge
+                        variant="warning"
+                        className="text-[10px] py-0 px-1.5 bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]"
+                      >
+                        Buffer
                       </Badge>
                     ) : isMaintenance ? (
                       <Badge

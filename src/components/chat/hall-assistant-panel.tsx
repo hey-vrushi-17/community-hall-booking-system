@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { getAppTodayDateString } from '@/lib/utils/timezone';
+import { useLanguage } from '@/lib/i18n/language-context';
 import {
   AssistantHallCard,
   ChatMessage,
@@ -104,6 +105,7 @@ export function HallAssistantPanel({
 }: HallAssistantPanelProps) {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
+  const { t } = useLanguage();
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -150,6 +152,15 @@ export function HallAssistantPanel({
 
   const canClear = messages.length > 1 && !isReplying;
 
+  const getSuggestedLabel = (item: SuggestedQuestion) => {
+    if (item.id === 'recommend') return t('assistantSuggestRecommend');
+    if (item.id === 'book') return t('assistantSuggestBook');
+    if (item.id === 'availability') return t('assistantSuggestAvail');
+    if (item.id === 'halls') return t('assistantSuggestHalls');
+    if (item.id === 'status') return t('assistantSuggestStatus');
+    return item.label;
+  };
+
   return (
     <section
       id={panelId}
@@ -172,7 +183,7 @@ export function HallAssistantPanel({
               id={`${panelId}-title`}
               className="text-sm font-bold tracking-tight text-white truncate"
             >
-              Hall Assistant
+              {t('assistantTitle')}
             </h2>
             <p className="text-[11px] text-[#CBE5D5] truncate">
               CivicSpaces Booking Guide
@@ -229,7 +240,9 @@ export function HallAssistantPanel({
                     : 'bg-white text-[#1C1917] border border-[#E5DFD5] rounded-bl-sm'
                 }`}
               >
-                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                <p className="whitespace-pre-wrap break-words">
+                  {msg.id === 'assistant-welcome' ? t('assistantWelcome') : msg.text}
+                </p>
 
                 {/* Inline Date Picker when availability needs a date */}
                 {msg.datePickerHall && (
@@ -436,7 +449,7 @@ export function HallAssistantPanel({
       <div className="px-3.5 py-2.5 bg-[#F3EFE8] border-t border-[#E5DFD5] shrink-0">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4D4841] mb-2">
           <Sparkles className="w-3 h-3 text-[#A8431F]" aria-hidden="true" />
-          <span>Suggested questions</span>
+          <span>{t('assistantSuggested')}</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {suggestedQuestions.map((item) => (
@@ -447,7 +460,7 @@ export function HallAssistantPanel({
               onClick={() => onSendMessage(item.label)}
               className="text-left rounded-full border border-[#CDC5B7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1C1917] hover:border-[#1A3B2B] hover:bg-[#EBF3EE] hover:text-[#1A3B2B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A3B2B] disabled:opacity-50 cursor-pointer motion-safe:transition-colors"
             >
-              {item.label}
+              {getSuggestedLabel(item)}
             </button>
           ))}
         </div>
@@ -468,7 +481,7 @@ export function HallAssistantPanel({
           value={inputValue}
           onChange={(e) => onInputChange(e.target.value)}
           onKeyDown={handleTextareaKeyDown}
-          placeholder="Ask a question… (Enter to send)"
+          placeholder={t('assistantPlaceholder')}
           maxLength={400}
           className="flex-1 min-w-0 max-h-24 resize-none rounded-lg border border-[#CDC5B7] bg-[#FAF8F4] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#615B52] focus:outline-none focus:border-[#1A3B2B] focus:ring-2 focus:ring-[#1A3B2B]/20"
         />

@@ -20,6 +20,7 @@ import {
   BellRing,
   SlidersHorizontal,
   Printer,
+  Calendar,
 } from 'lucide-react';
 import { BookingAmendmentPanel } from '@/components/halls/booking-amendment-panel';
 import { DepositTrackingCard } from '@/components/halls/deposit-tracking-card';
@@ -27,13 +28,18 @@ import { ClosureRebookingBanner } from '@/components/halls/closure-rebooking-ban
 import { VenueAccessCard } from '@/components/halls/venue-access-card';
 import { CalendarExportButtons } from '@/components/halls/calendar-export-buttons';
 import { BookingPassCard } from '@/components/halls/booking-pass-card';
+import { EventPlanningWorkspace } from '@/components/halls/event-planning-workspace';
+import { ApprovalProgressTimeline } from '@/components/halls/approval-progress-timeline';
 import {
   Booking,
   BookingAmendment,
+  BookingApprovalProgress,
   BookingCancellationRequest,
   BookingPaymentRecord,
   DamageReport,
   Hall,
+  MultiBookingGroup,
+  UploadedBookingDocument,
   WaitlistEntry,
 } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -102,6 +108,14 @@ export function MyRequestsClient() {
   >([]);
   const [cancellationWindowHours, setCancellationWindowHours] = React.useState<number>(48);
   const [amendments, setAmendments] = React.useState<BookingAmendment[]>([]);
+  const [multiGroups, setMultiGroups] = React.useState<MultiBookingGroup[]>([]);
+  const [bookingDocsMap, setBookingDocsMap] = React.useState<
+    Record<string, UploadedBookingDocument[]>
+  >({});
+  const [workflowProgressMap, setWorkflowProgressMap] = React.useState<
+    Record<string, BookingApprovalProgress>
+  >({});
+  const [replacingDocKey, setReplacingDocKey] = React.useState<string | null>(null);
   const [digitalDocuments, setDigitalDocuments] = React.useState<
     Array<{
       id: string;
@@ -116,6 +130,10 @@ export function MyRequestsClient() {
       printableUrl?: string;
     }>
   >([]);
+  const [refundBookingTarget, setRefundBookingTarget] = React.useState<Booking | null>(null);
+  const [refundRequestReason, setRefundRequestReason] = React.useState('');
+  const [refundSubmitting, setRefundSubmitting] = React.useState(false);
+  const [refundRequestError, setRefundRequestError] = React.useState<string | null>(null);
   const [nowMs, setNowMs] = React.useState<number>(0);
   const [showWelcome, setShowWelcome] = React.useState(() => {
     if (typeof window === 'undefined') return false;
@@ -163,6 +181,7 @@ export function MyRequestsClient() {
       cancelReqRes,
       amendRes,
       docHistoryRes,
+      multiRes,
     ] = await Promise.all([
       supabase.from('profiles').select('full_name, phone, organization').eq('id', user.id).maybeSingle(),
       supabase
@@ -176,7 +195,15 @@ export function MyRequestsClient() {
       fetch('/api/bookings/cancellations', { cache: 'no-store' }).catch(() => null),
       fetch('/api/bookings/amendments', { cache: 'no-store' }).catch(() => null),
       fetch('/api/bookings/documents/history', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/multi-bookings?mine=1', { cache: 'no-store' }).catch(() => null),
     ]);
+
+    if (multiRes && multiRes.ok) {
+      const multiData = await multiRes.json().catch(() => null);
+      if (Array.isArray(multiData?.groups)) {
+        setMultiGroups(multiData.groups);
+      }
+    }
 
     if (favRes && favRes.ok) {
       const favData = await favRes.json().catch(() => null);
@@ -236,6 +263,34 @@ export function MyRequestsClient() {
     } else if (bookingRows) {
       const mapped = (bookingRows as unknown as DatabaseBookingRow[]).map((row) => mapBookingFromDb(row));
       setBookings(mapped);
+      Promise.all(
+        mapped.slice(0, 20).map(async (b) => {
+          const res = await fetch(`/api/bookings/documents?bookingId=${encodeURIComponent(b.id)}`, {
+            cache: 'no-store',
+          }).catch(() => null);
+          if (!res || !res.ok) return [b.id, []] as const;
+          const data = await res.json().catch(() => null);
+          return [b.id, Array.isArray(data?.documents) ? data.documents : []] as const;
+        })
+      ).then((entries) => {
+        setBookingDocsMap(Object.fromEntries(entries));
+      });
+      Promise.all(
+        mapped.slice(0, 20).map(async (b) => {
+          const res = await fetch(
+            `/api/bookings/${encodeURIComponent(b.id)}/workflow-progress`,
+            { cache: 'no-store' }
+          ).catch(() => null);
+          if (!res || !res.ok) return null;
+          const data = await res.json().catch(() => null);
+          return data?.progress ? ([b.id, data.progress] as const) : null;
+        })
+      ).then((entries) => {
+        const valid = entries.filter(
+          (e): e is readonly [string, BookingApprovalProgress] => Boolean(e)
+        );
+        setWorkflowProgressMap(Object.fromEntries(valid));
+      });
       const approved = mapped.filter((b) => b.status === 'APPROVED');
       if (approved.length > 0) {
         Promise.all(
@@ -367,7 +422,84 @@ export function MyRequestsClient() {
         body: JSON.stringify({ bookingId, payType }),
       });
       const data = await res.json();
-      if (!res.ok || !data.checkoutUrl) {
+      if (!res.ok) {
+        setAuthError(data.error || 'Unable to start payment session.');
+        return;
+      }
+
+      if (data.provider === 'razorpay' && data.orderId && data.keyId) {
+        const loadRazorpayScript = () =>
+          new Promise<boolean>((resolve) => {
+            if ((window as unknown as { Razorpay?: unknown }).Razorpay) {
+              resolve(true);
+              return;
+            }
+            const script = document.createElement('script');
+            script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
+          });
+
+        const loaded = await loadRazorpayScript();
+        if (!loaded) {
+          setAuthError('Unable to load Razorpay Checkout script. Please check your connection.');
+          return;
+        }
+
+        const RazorpayCtor = (
+          window as unknown as {
+            Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+          }
+        ).Razorpay;
+
+        const rzp = new RazorpayCtor({
+          key: data.keyId,
+          amount: data.amount,
+          currency: data.currency || 'INR',
+          name: 'CivicSpaces Municipal Halls',
+          description: `${data.hallName || 'Community Hall'} (${data.bookingReference})`,
+          order_id: data.orderId,
+          prefill: {
+            name: data.customerName || '',
+            email: data.customerEmail || '',
+          },
+          theme: { color: '#1A3B2B' },
+          handler: async (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            const verifyRes = await fetch('/api/payments/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                provider: 'razorpay',
+                bookingId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData.confirmed) {
+              setAuthError(verifyData.error || 'Payment verification failed.');
+              return;
+            }
+            if (verifyData.payment) {
+              setPaymentsByBooking((prev) => ({
+                ...prev,
+                [verifyData.payment.bookingId]: verifyData.payment,
+              }));
+            }
+            setActionBanner(verifyData.message || 'Payment confirmed.');
+          },
+        });
+        rzp.open();
+        return;
+      }
+
+      if (!data.checkoutUrl) {
         setAuthError(data.error || 'Unable to start payment session.');
         return;
       }
@@ -376,6 +508,35 @@ export function MyRequestsClient() {
       setAuthError('Network error while starting payment.');
     } finally {
       setPayingKey(null);
+    }
+  };
+
+  const handleSubmitRefundRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundBookingTarget || refundSubmitting) return;
+    setRefundSubmitting(true);
+    setRefundRequestError(null);
+    try {
+      const res = await fetch('/api/payments/refund-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingId: refundBookingTarget.id,
+          reason: refundRequestReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRefundRequestError(data.error || 'Unable to submit refund request.');
+        return;
+      }
+      setActionBanner(data.message);
+      setRefundBookingTarget(null);
+      setRefundRequestReason('');
+    } catch {
+      setRefundRequestError('Network error while submitting refund request.');
+    } finally {
+      setRefundSubmitting(false);
     }
   };
 
@@ -924,6 +1085,166 @@ export function MyRequestsClient() {
           </section>
         )}
 
+        {multiGroups.length > 0 && (
+          <section className="civic-card p-5 bg-white border border-[#E5DFD5] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD5] pb-3">
+              <div>
+                <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#1A3B2B]" />
+                  <span>Multi-Hall Group Bookings ({multiGroups.length})</span>
+                </h2>
+                <p className="text-xs text-[#615B52]">
+                  Grouped applications covering multiple halls or dates under one reference.
+                </p>
+              </div>
+              <Link href="/request">
+                <Button variant="outline" size="sm" className="text-xs">
+                  New Multi-Hall Request
+                </Button>
+              </Link>
+            </div>
+            <div className="space-y-3">
+              {multiGroups.map((grp) => {
+                const grpStatus = grp.status || 'PENDING';
+                return (
+                  <div
+                    key={grp.id}
+                    className="p-4 rounded-lg border border-[#E5DFD5] bg-[#FBF9F5] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#1A3B2B] bg-[#EBF3EE] px-2 py-0.5 rounded border border-[#CDE3D5]">
+                            {grp.groupReference}
+                          </span>
+                          <Badge
+                            variant={
+                              grpStatus === 'APPROVED'
+                                ? 'success'
+                                : grpStatus === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                          >
+                            {grpStatus}
+                          </Badge>
+                        </div>
+                        <h3 className="text-sm font-bold text-[#1C1917]">{grp.eventName}</h3>
+                      </div>
+                      <div className="text-right text-xs">
+                        {grp.combinedCapacity ? (
+                          <div className="text-[#615B52]">
+                            Combined Capacity: <strong className="text-[#1C1917]">{grp.combinedCapacity} guests</strong>
+                          </div>
+                        ) : null}
+                        <div className="text-[#615B52]">
+                          Est. Total:{' '}
+                          <strong className="text-[#1A3B2B]">
+                            ₹{grp.combinedEstimatedTotal.toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {grp.items.map((item) => (
+                        <div
+                          key={item.bookingId}
+                          className="p-2.5 rounded border border-[#E5DFD5] bg-white text-xs flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#1C1917] truncate">{item.hallName}</div>
+                            <div className="text-[11px] text-[#615B52]">
+                              {item.bookingDate} &bull; {item.startTime}–{item.endTime} &bull;{' '}
+                              <span className="font-mono">{item.referenceNumber}</span>
+                            </div>
+                          </div>
+                          <Badge
+                            variant={
+                              item.status === 'APPROVED'
+                                ? 'success'
+                                : item.status === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                            className="text-[10px] shrink-0"
+                          >
+                            {item.status}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {(() => {
+          const upcomingApproved = bookings
+            .filter(
+              (b) =>
+                b.status === 'APPROVED' &&
+                (nowMs === 0 || new Date(b.endTime).getTime() >= nowMs)
+            )
+            .sort(
+              (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+            );
+          if (upcomingApproved.length === 0) return null;
+          return (
+            <section className="civic-card p-5 bg-white border border-[#CDE3D5] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD5] pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#1A3B2B]" />
+                    <span>Upcoming Approved Events ({upcomingApproved.length})</span>
+                  </h2>
+                  <p className="text-xs text-[#615B52]">
+                    Add your confirmed reservations to Google Calendar or download an .ics file.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-3">
+                {upcomingApproved.map((ev) => (
+                  <div
+                    key={`upcoming-${ev.id}`}
+                    className="p-4 rounded-lg border border-[#E5DFD5] bg-[#FBF9F5] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-[#1A3B2B] bg-[#EBF3EE] px-2 py-0.5 rounded border border-[#CDE3D5]">
+                            {ev.referenceNumber}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#47433E]">
+                            {ev.reminderEnabled === false
+                              ? 'Reminder: Disabled'
+                              : ev.reminderLeadHours
+                              ? `Reminder: ${ev.reminderLeadHours}h before`
+                              : 'Reminder: System default (24h before)'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-[#1C1917]">{ev.eventName}</h3>
+                        <p className="text-xs text-[#615B52]">
+                          {ev.hallName} • {formatDateInAppTz(ev.startTime)} •{' '}
+                          {formatTimeInAppTz(ev.startTime)} – {formatTimeInAppTz(ev.endTime)}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/track?ref=${encodeURIComponent(ev.referenceNumber)}`}
+                        className="text-xs font-semibold text-[#1A3B2B] hover:underline"
+                      >
+                        View Booking Details
+                      </Link>
+                    </div>
+                    <CalendarExportButtons booking={ev} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
         {bookings.length === 0 ? (
           <div className="civic-card p-12 bg-white border border-[#E5DFD5] text-center space-y-3">
             <FileText className="w-10 h-10 text-[#8A8275] mx-auto" />
@@ -1108,6 +1429,107 @@ export function MyRequestsClient() {
                     {b.decisionNotes ? ` — ${b.decisionNotes}` : ''}
                   </div>
 
+                  {workflowProgressMap[b.id] && (
+                    <ApprovalProgressTimeline progress={workflowProgressMap[b.id]} />
+                  )}
+
+                  {(bookingDocsMap[b.id] || []).length > 0 && (
+                    <div className="p-3 rounded-lg bg-[#FBF9F5] border border-[#E5DFD5] space-y-2 text-xs">
+                      <div className="font-bold text-[#1C1917] flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-[#1A3B2B]" />
+                        <span>Uploaded Documents &amp; Verification</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {(bookingDocsMap[b.id] || []).map((doc) => {
+                          const vStatus = doc.verificationStatus || 'PENDING_REVIEW';
+                          return (
+                            <div
+                              key={doc.id}
+                              className="p-2 rounded bg-white border border-[#E5DFD5] space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <a
+                                  href={`/api/bookings/documents?bookingId=${encodeURIComponent(b.id)}&path=${encodeURIComponent(doc.path)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-semibold text-[#1A3B2B] hover:underline truncate"
+                                >
+                                  {doc.name}
+                                </a>
+                                <Badge
+                                  variant={
+                                    vStatus === 'VERIFIED'
+                                      ? 'success'
+                                      : vStatus === 'REJECTED_REPLACEMENT_REQUIRED'
+                                      ? 'danger'
+                                      : 'warning'
+                                  }
+                                  className="text-[10px]"
+                                >
+                                  {vStatus === 'VERIFIED'
+                                    ? 'Verified'
+                                    : vStatus === 'REJECTED_REPLACEMENT_REQUIRED'
+                                    ? 'Replacement Required'
+                                    : 'Pending Review'}
+                                </Badge>
+                              </div>
+                              {doc.rejectionReason && (
+                                <p className="text-[11px] text-[#B42318]">
+                                  Staff Note: {doc.rejectionReason}
+                                </p>
+                              )}
+                              {vStatus === 'REJECTED_REPLACEMENT_REQUIRED' && (
+                                <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-[#1A3B2B] cursor-pointer">
+                                  <span>
+                                    {replacingDocKey === doc.id
+                                      ? 'Uploading replacement...'
+                                      : 'Upload Replacement Document:'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                    disabled={replacingDocKey === doc.id}
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (!file) return;
+                                      setReplacingDocKey(doc.id);
+                                      try {
+                                        const fd = new FormData();
+                                        fd.append('file', file);
+                                        fd.append('bookingId', b.id);
+                                        if (doc.requirementLabel) {
+                                          fd.append('requirementLabel', doc.requirementLabel);
+                                        }
+                                        const res = await fetch('/api/bookings/documents', {
+                                          method: 'POST',
+                                          body: fd,
+                                        });
+                                        const data = await res.json();
+                                        if (res.ok && data.document) {
+                                          setBookingDocsMap((prev) => ({
+                                            ...prev,
+                                            [b.id]: [...(prev[b.id] || []), data.document],
+                                          }));
+                                          setActionBanner(
+                                            `Uploaded replacement document "${data.document.name}" for ${b.referenceNumber}.`
+                                          );
+                                        }
+                                      } finally {
+                                        setReplacingDocKey(null);
+                                      }
+                                    }}
+                                    className="text-[11px]"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {(() => {
                     const cancelReqs = cancellationRequests.filter((r) => r.bookingId === b.id);
                     const bookingAmends = amendments.filter((a) => a.bookingId === b.id);
@@ -1252,6 +1674,7 @@ export function MyRequestsClient() {
                         </select>
                       </div>
                       <BookingPassCard booking={b} />
+                      <EventPlanningWorkspace booking={b} />
                       <CalendarExportButtons booking={b} />
                       <VenueAccessCard bookingId={b.id} bookingStatus={b.status} />
                       <DepositTrackingCard bookingId={b.id} bookingReference={b.referenceNumber} />
@@ -1321,6 +1744,21 @@ export function MyRequestsClient() {
                               Printable / PDF Receipt
                             </Button>
                           </a>
+                          {p.amountPaid > p.refundedAmount && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setRefundBookingTarget(b);
+                                setRefundRequestReason('');
+                                setRefundRequestError(null);
+                              }}
+                              className="text-xs text-[#C85A32] border-[#F1CEBF] hover:bg-[#FAEEE8]"
+                            >
+                              Request Refund
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1384,6 +1822,59 @@ export function MyRequestsClient() {
             )}
           </div>
         )}
+
+        {/* Refund Request Modal */}
+        <Modal
+          isOpen={Boolean(refundBookingTarget)}
+          onClose={() => setRefundBookingTarget(null)}
+          title="Request Payment Refund"
+          description={
+            refundBookingTarget
+              ? `${refundBookingTarget.referenceNumber} • ${refundBookingTarget.hallName}`
+              : undefined
+          }
+          maxWidth="md"
+        >
+          {refundBookingTarget && (
+            <form onSubmit={handleSubmitRefundRequest} className="space-y-4 text-xs">
+              {refundRequestError && <Alert variant="error">{refundRequestError}</Alert>}
+              <p className="text-[#615B52] leading-relaxed">
+                Eligible refunds are reviewed by municipal facility administrators against cancellation and deposit policies.
+              </p>
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  Reason for Refund Request *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={refundRequestReason}
+                  onChange={(e) => setRefundRequestReason(e.target.value)}
+                  placeholder="Describe why you are requesting a refund..."
+                  className="w-full p-2.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E5DFD5]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRefundBookingTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={refundSubmitting}
+                  className="bg-[#1A3B2B] text-white"
+                >
+                  {refundSubmitting ? 'Submitting...' : 'Submit Refund Request'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Modal>
 
         {/* Cancel Pending Request Confirmation Modal */}
         <Modal

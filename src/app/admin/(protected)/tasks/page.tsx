@@ -1,10 +1,14 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { ListChecks } from 'lucide-react';
+import { requireAdminOnly } from '@/lib/auth/admin-auth';
 import { listStaffTasks } from '@/lib/services/staff-task-store';
+import { listPlanningTemplates } from '@/lib/services/event-planning-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
 import { getAllBookings } from '@/lib/services/booking-store';
 import { StaffTasksClient } from '@/components/admin/staff-tasks-client';
 import { OperationalChecklistPanel } from '@/components/admin/operational-checklist-panel';
+import { PlanningTemplatesClient } from '@/components/admin/planning-templates-client';
 
 export const metadata: Metadata = {
   title: 'Staff Task Assignment | CivicSpaces Admin',
@@ -14,10 +18,15 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminTasksPage() {
-  const [initialTasks, halls, bookings] = await Promise.all([
+  const session = await requireAdminOnly();
+  if (!session.isAuthenticated || !session.user) {
+    redirect('/admin/calendar');
+  }
+  const [initialTasks, halls, bookings, planningTemplates] = await Promise.all([
     listStaffTasks(),
     getAllHallsAdmin(true),
     getAllBookings(),
+    listPlanningTemplates(),
   ]);
   const approvedBookings = bookings.filter((b) => b.status === 'APPROVED');
 
@@ -47,6 +56,8 @@ export default async function AdminTasksPage() {
         </div>
         <OperationalChecklistPanel approvedBookings={approvedBookings} />
       </section>
+
+      <PlanningTemplatesClient initialTemplates={planningTemplates} />
 
       <StaffTasksClient initialTasks={initialTasks} halls={halls} bookings={bookings} />
     </div>

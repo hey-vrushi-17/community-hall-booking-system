@@ -9,7 +9,7 @@ import { updateBookingNotificationPreferences } from '@/lib/services/reminder-se
 const preferencesSchema = z.object({
   reminderEnabled: z.boolean().optional(),
   reminderLeadHours: z.coerce.number().int().min(1).max(168).nullable().optional(),
-  preferredLanguage: z.enum(['en', 'kn']).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'mr', 'kn']).optional(),
 });
 
 export async function PATCH(

@@ -12,15 +12,27 @@ export const ACCESSIBILITY_NEED_OPTIONS: Array<{
 }> = [
   {
     key: 'entrances',
-    label: 'Accessible Entrances',
-    shortLabel: 'Entrances',
-    description: 'Step-free access, ramps, lifts, or wide automatic entry doors.',
+    label: 'Wheelchair Access',
+    shortLabel: 'Wheelchair',
+    description: 'Step-free main entrance and wide doorway clearance for wheelchairs.',
+  },
+  {
+    key: 'ramps',
+    label: 'Access Ramps',
+    shortLabel: 'Ramps',
+    description: 'Permanent graded ramps with handrails at entry and stage transitions.',
   },
   {
     key: 'restrooms',
-    label: 'Accessible Restrooms',
-    shortLabel: 'Restrooms',
-    description: 'Wheelchair-accessible stalls with grab bars and clear turning radius.',
+    label: 'Accessible Toilets',
+    shortLabel: 'Accessible Toilets',
+    description: 'Wheelchair-accessible toilets with grab bars and clear turning radius.',
+  },
+  {
+    key: 'lifts',
+    label: 'Lifts / Elevators',
+    shortLabel: 'Lifts',
+    description: 'Passenger lift or platform elevator connecting all public event floors.',
   },
   {
     key: 'parking',
@@ -58,18 +70,32 @@ export function deriveDefaultAccessibilityForHall(
   const hasAudio = hasKeyword(haystack, /audio|sound|pa|mic|hearing|loop|av/i);
   const isLargeOrModern = hall.capacity >= 150 || hasStepFree;
 
+  const hasLift = hasKeyword(haystack, /lift|elevator|multi-level|first floor/i) || hall.capacity >= 250;
+
   return {
     entrances: {
       available: hasStepFree,
       summary: hasStepFree
-        ? `Step-free main entrance with ramp/lift access and wide doorway clearance at ${hall.name}.`
+        ? `Step-free main entrance with wide doorway clearance for wheelchairs at ${hall.name}.`
         : 'Standard entrance steps; portable ramp available only with advance staff request.',
+    },
+    ramps: {
+      available: hasStepFree,
+      summary: hasStepFree
+        ? 'Permanent graded access ramp with handrails from curb to main hall lobby.'
+        : 'Portable threshold ramp available on request; no permanent ramp installed.',
     },
     restrooms: {
       available: isLargeOrModern,
       summary: isLargeOrModern
-        ? 'Ground-floor wheelchair-accessible restroom with grab bars and 150 cm turning radius.'
-        : 'Standard civic restrooms; dedicated accessible stall not yet installed.',
+        ? 'Ground-floor wheelchair-accessible toilet with grab bars and 150 cm turning radius.'
+        : 'Standard civic toilets; dedicated accessible stall not yet installed.',
+    },
+    lifts: {
+      available: hasLift,
+      summary: hasLift
+        ? 'Step-free lift / elevator access between ground lobby, hall floor, and dining level.'
+        : 'Single-level ground floor venue (no multi-floor lift required).',
     },
     parking: {
       available: hasParking,
@@ -96,6 +122,7 @@ export function deriveDefaultAccessibilityForHall(
 export function getEffectiveHallAccessibility(
   hall: Pick<Hall, 'id' | 'name' | 'amenities' | 'description' | 'capacity' | 'accessibility'>
 ): VenueAccessibilityDetails {
+  const derived = deriveDefaultAccessibilityForHall(hall);
   if (
     hall.accessibility &&
     hall.accessibility.entrances &&
@@ -104,9 +131,14 @@ export function getEffectiveHallAccessibility(
     hall.accessibility.seating &&
     hall.accessibility.assistance
   ) {
-    return hall.accessibility;
+    return {
+      ...derived,
+      ...hall.accessibility,
+      ramps: hall.accessibility.ramps || derived.ramps,
+      lifts: hall.accessibility.lifts || derived.lifts,
+    };
   }
-  return deriveDefaultAccessibilityForHall(hall);
+  return derived;
 }
 
 export function matchesAccessibilityNeeds(

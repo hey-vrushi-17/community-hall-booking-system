@@ -18,6 +18,7 @@ import {
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { HowItWorksHeroActions } from '@/components/how-it-works/how-it-works-actions';
+import { HowItWorksTranslatedOverview } from '@/components/how-it-works/how-it-works-translated';
 import { MAX_ADVANCE_BOOKING_DAYS } from '@/lib/config/site-config';
 import { BookingStatus } from '@/types';
 
@@ -183,6 +184,9 @@ const FAQS = [
 export default function HowItWorksPage() {
   return (
     <div className="pb-16">
+      <div className="civic-container max-w-4xl pt-8">
+        <HowItWorksTranslatedOverview />
+      </div>
       {/* 1. Intro Header */}
       <section
         aria-labelledby="how-it-works-intro"

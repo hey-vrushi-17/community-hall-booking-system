@@ -1,14 +1,17 @@
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { requireAdminOnly } from '@/lib/auth/admin-auth';
+import { canAccessHall, getAdminSession } from '@/lib/auth/admin-auth';
 import { getAllBookings } from '@/lib/services/booking-store';
 import { getAllHallsAdmin } from '@/lib/services/hall-service';
 import { getAllRecurringSeries } from '@/lib/services/recurring-booking-store';
+import { listAllMultiBookingGroups } from '@/lib/services/multi-booking-store';
 import { getAllBookingAmendments } from '@/lib/services/amendment-store';
 import {
   getBookingChangeHistory,
   listCancellationRequests,
 } from '@/lib/services/cancellation-request-store';
+import { listPendingReviewsForReviewer } from '@/lib/services/approval-workflow-service';
+import { redactBookingCustomerContact } from '@/lib/services/staff-service';
 import { RequestQueueClient } from '@/components/admin/request-queue-client';
 
 export const metadata: Metadata = {
@@ -19,19 +22,41 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function AdminQueuePage() {
-  const session = await requireAdminOnly();
+  const session = await getAdminSession();
   if (!session.isAuthenticated || !session.user) {
-    redirect('/admin/calendar');
+    redirect('/admin/login');
   }
-  const [bookings, halls, recurringSeries, amendments, cancellationRequests, changeHistory] =
-    await Promise.all([
-      getAllBookings(),
-      getAllHallsAdmin(true),
-      getAllRecurringSeries(),
-      getAllBookingAmendments(),
-      listCancellationRequests(),
-      getBookingChangeHistory(),
-    ]);
+
+  const isStaff = session.user.role === 'STAFF';
+  const [
+    rawBookings,
+    rawHalls,
+    recurringSeries,
+    multiGroups,
+    amendments,
+    cancellationRequests,
+    changeHistory,
+    myPendingReviews,
+  ] = await Promise.all([
+    getAllBookings(),
+    getAllHallsAdmin(true),
+    getAllRecurringSeries(),
+    listAllMultiBookingGroups(),
+    getAllBookingAmendments(),
+    listCancellationRequests(),
+    getBookingChangeHistory(),
+    listPendingReviewsForReviewer(session.user),
+  ]);
+
+  const bookings = isStaff
+    ? rawBookings
+        .filter((b) => canAccessHall(session.user, b.hallId))
+        .map(redactBookingCustomerContact)
+    : rawBookings;
+  const halls = isStaff
+    ? rawHalls.filter((h) => canAccessHall(session.user, h.id))
+    : rawHalls;
+  const assignedReviewBookingIds = myPendingReviews.map((item) => item.booking.id);
 
   return (
     <div className="space-y-6">
@@ -47,10 +72,12 @@ export default async function AdminQueuePage() {
       <RequestQueueClient
         initialBookings={bookings}
         halls={halls}
-        initialRecurringSeries={recurringSeries}
-        initialAmendments={amendments}
-        initialCancellationRequests={cancellationRequests}
-        initialChangeHistory={changeHistory}
+        initialRecurringSeries={isStaff ? [] : recurringSeries}
+        initialMultiGroups={isStaff ? [] : multiGroups}
+        initialAmendments={isStaff ? [] : amendments}
+        initialCancellationRequests={isStaff ? [] : cancellationRequests}
+        initialChangeHistory={isStaff ? [] : changeHistory}
+        assignedReviewBookingIds={assignedReviewBookingIds}
       />
     </div>
   );

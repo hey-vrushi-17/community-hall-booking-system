@@ -13,7 +13,9 @@ export type InAppNotificationType =
   | 'BOOKING_CHANGED_BY_ADMIN'
   | 'ADMIN_NEW_BOOKING_REQUEST'
   | 'ADMIN_MAINTENANCE_CONFLICT'
-  | 'WAITLIST_SLOT_OPEN';
+  | 'WAITLIST_SLOT_OPEN'
+  | 'EVENT_REMINDER'
+  | 'DOCUMENT_REPLACEMENT_REQUIRED';
 
 export interface InAppNotification {
   id: string;
@@ -235,6 +237,39 @@ export async function notifyCustomerBookingCancelledByAdmin(booking: Booking, no
     title: 'Booking Cancelled by Administrator',
     message: `Booking ${booking.referenceNumber} for ${booking.hallName || 'Community Hall'} was cancelled by an administrator.${notes ? ` Reason: ${notes}` : ''}`,
     linkHref: `/track?ref=${encodeURIComponent(booking.referenceNumber)}`,
+    bookingId: booking.id,
+    referenceNumber: booking.referenceNumber,
+  });
+}
+
+export async function notifyEventReminder(booking: Booking, leadHours: number) {
+  if (booking.status !== 'APPROVED') return null;
+  return createInAppNotification({
+    eventKey: `booking:${booking.id}:EVENT_REMINDER`,
+    recipientUserId: booking.userId,
+    recipientRole: 'CITIZEN',
+    notificationType: 'EVENT_REMINDER',
+    title: 'Upcoming Event Reminder',
+    message: `Reminder: Your approved event ${booking.eventName} (${booking.referenceNumber}) at ${booking.hallName || 'Community Hall'} starts in about ${leadHours} hours (${formatBookingSlot(booking)}).`,
+    linkHref: `/my-requests`,
+    bookingId: booking.id,
+    referenceNumber: booking.referenceNumber,
+  });
+}
+
+export async function notifyCustomerDocumentReplacementRequired(
+  booking: Booking,
+  documentName: string,
+  reason: string
+) {
+  return createInAppNotification({
+    eventKey: `booking:${booking.id}:DOC_REPLACE:${documentName}:${Date.now()}`,
+    recipientUserId: booking.userId,
+    recipientRole: 'CITIZEN',
+    notificationType: 'DOCUMENT_REPLACEMENT_REQUIRED',
+    title: 'Document Replacement Required',
+    message: `Your document "${documentName}" for ${booking.referenceNumber} requires replacement. Reason: ${reason}`,
+    linkHref: `/my-requests`,
     bookingId: booking.id,
     referenceNumber: booking.referenceNumber,
   });

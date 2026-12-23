@@ -5,15 +5,17 @@ import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabas
 import { getBookingById } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
 import { getPaymentForBooking, recordCheckoutInitiated } from '@/lib/services/payment-store';
+import { createRazorpayOrder, isRazorpayConfigured } from '@/lib/services/razorpay-service';
 
 export async function POST(request: NextRequest) {
   try {
+    const razorpayReady = isRazorpayConfigured();
     const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
-    if (!stripeKey) {
+    if (!razorpayReady && !stripeKey) {
       return NextResponse.json(
         {
           error:
-            'Online payment provider is not configured. Set STRIPE_SECRET_KEY in server environment variables.',
+            'Online payment provider is not configured. Set RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET (or STRIPE_SECRET_KEY) in server environment variables.',
         },
         { status: 503 }
       );
@@ -72,7 +74,42 @@ export async function POST(request: NextRequest) {
         ? Math.min(payment.depositAmount, payment.balanceDue)
         : payment.balanceDue;
 
-    const stripe = new Stripe(stripeKey);
+    if (razorpayReady) {
+      const order = await createRazorpayOrder({
+        amountPaise: Math.round(amountInRupees * 100),
+        currency: 'INR',
+        receipt: booking.referenceNumber,
+        notes: {
+          bookingId: booking.id,
+          bookingReference: booking.referenceNumber,
+          payType,
+        },
+      });
+
+      await recordCheckoutInitiated({
+        booking,
+        hall,
+        sessionId: order.id,
+        provider: 'razorpay',
+      });
+
+      return NextResponse.json({
+        success: true,
+        provider: 'razorpay',
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        keyId: process.env.RAZORPAY_KEY_ID?.trim(),
+        amountInRupees,
+        bookingId: booking.id,
+        bookingReference: booking.referenceNumber,
+        hallName: booking.hallName || 'Community Hall',
+        customerName: booking.requesterName,
+        customerEmail: booking.requesterEmail,
+      });
+    }
+
+    const stripe = new Stripe(stripeKey!);
     const siteBase =
       process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
 

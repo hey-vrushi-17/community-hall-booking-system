@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { getAdminSession } from '@/lib/auth/admin-auth';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured, rethrowNextControlFlowError } from '@/lib/supabase/config';
 import {
   createMultiBookingApplication,
   getMultiBookingGroupByReference,
+  listMultiBookingGroupsForUser,
 } from '@/lib/services/multi-booking-store';
 
 const slotSchema = z.object({
@@ -30,7 +32,29 @@ const createMultiBookingSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const ref = new URL(request.url).searchParams.get('ref')?.trim();
+    const searchParams = new URL(request.url).searchParams;
+    const mine = searchParams.get('mine');
+    const ref = searchParams.get('ref')?.trim();
+
+    let currentUserId: string | null = null;
+    let currentUserEmail: string | null = null;
+    if (isSupabaseConfigured()) {
+      const supabase = await createClient();
+      const { data: authData } = supabase
+        ? await supabase.auth.getUser()
+        : { data: { user: null } };
+      currentUserId = authData?.user?.id || null;
+      currentUserEmail = authData?.user?.email || null;
+    }
+
+    if (mine === '1' || mine === 'true') {
+      if (isSupabaseConfigured() && !currentUserId && !currentUserEmail) {
+        return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+      }
+      const groups = await listMultiBookingGroupsForUser(currentUserId, currentUserEmail);
+      return NextResponse.json({ groups }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     if (!ref) {
       return NextResponse.json({ error: 'Group reference is required.' }, { status: 400 });
     }
@@ -40,7 +64,31 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Multi-hall application not found.' }, { status: 404 });
     }
 
-    return NextResponse.json({ group }, { headers: { 'Cache-Control': 'no-store' } });
+    const adminSession = await getAdminSession();
+    const isOwner =
+      Boolean(currentUserId && group.userId === currentUserId) ||
+      Boolean(
+        currentUserEmail &&
+          group.requesterEmail.toLowerCase() === currentUserEmail.toLowerCase()
+      );
+
+    if (adminSession.isAuthenticated || isOwner || !isSupabaseConfigured()) {
+      return NextResponse.json({ group }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    // Public reference lookup: redact personal contact details
+    return NextResponse.json(
+      {
+        group: {
+          ...group,
+          requesterName: 'Verified Applicant',
+          requesterEmail: '',
+          requesterPhone: '',
+          requesterOrg: undefined,
+        },
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);
     return NextResponse.json({ error: 'Failed to load multi-hall application.' }, { status: 500 });
@@ -59,16 +107,25 @@ export async function POST(request: NextRequest) {
     }
 
     let userId: string | null = null;
+    let verifiedEmail: string | null = null;
     if (isSupabaseConfigured()) {
       const supabase = await createClient();
       const { data: authData } = supabase
         ? await supabase.auth.getUser()
         : { data: { user: null } };
-      userId = authData?.user?.id || null;
+      if (!authData?.user) {
+        return NextResponse.json(
+          { error: 'Please sign in or register before submitting a multi-hall booking request.' },
+          { status: 401 }
+        );
+      }
+      userId = authData.user.id;
+      verifiedEmail = authData.user.email || null;
     }
 
     const group = await createMultiBookingApplication({
       ...parsed.data,
+      requesterEmail: verifiedEmail || parsed.data.requesterEmail,
       userId,
     });
 
@@ -76,7 +133,9 @@ export async function POST(request: NextRequest) {
   } catch (err: unknown) {
     rethrowNextControlFlowError(err);
     const message = err instanceof Error ? err.message : 'Failed to submit multi-hall application.';
-    const isConflict = message.toLowerCase().includes('unavailable') || message.toLowerCase().includes('overlaps');
+    const isConflict =
+      message.toLowerCase().includes('unavailable') ||
+      message.toLowerCase().includes('overlaps');
     return NextResponse.json({ error: message }, { status: isConflict ? 409 : 400 });
   }
 }

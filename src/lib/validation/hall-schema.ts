@@ -14,6 +14,8 @@ export const HallAdminInputSchema = z.object({
   location: z.string().trim().min(2, 'Location is required.'),
   address: z.string().trim().min(4, 'Address is required.'),
   neighborhood: z.string().trim().min(2, 'City / District is required.'),
+  latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+  longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
   amenities: z.array(z.string().trim().min(1)).default([]),
   images: z
     .array(
@@ -34,10 +36,26 @@ export const HallAdminInputSchema = z.object({
       days: z.string().min(1),
     })
     .optional(),
+  setupBufferMinutes: z.coerce
+    .number()
+    .int('Setup buffer must be a whole number of minutes.')
+    .min(0, 'Setup buffer cannot be negative.')
+    .max(240, 'Setup buffer cannot exceed 240 minutes.')
+    .optional()
+    .default(0),
+  cleaningBufferMinutes: z.coerce
+    .number()
+    .int('Cleaning buffer must be a whole number of minutes.')
+    .min(0, 'Cleaning buffer cannot be negative.')
+    .max(240, 'Cleaning buffer cannot exceed 240 minutes.')
+    .optional()
+    .default(0),
   accessibility: z
     .object({
       entrances: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      ramps: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }).optional(),
       restrooms: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
+      lifts: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }).optional(),
       parking: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
       seating: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),
       assistance: z.object({ available: z.boolean(), summary: z.string().trim().min(1).max(400) }),

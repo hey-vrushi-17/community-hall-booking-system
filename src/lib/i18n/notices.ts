@@ -2,11 +2,14 @@ import { BookingStatus } from '@/types';
 import { AppLanguage } from '@/lib/i18n/language-context';
 
 export function normalizeLanguage(value?: string | null): AppLanguage {
-  return value === 'kn' ? 'kn' : 'en';
+  if (value === 'hi' || value === 'mr' || value === 'kn') return value;
+  return 'en';
 }
 
 export const LANGUAGE_LABELS: Record<AppLanguage, string> = {
   en: 'English',
+  hi: 'हिन्दी (Hindi)',
+  mr: 'मराठी (Marathi)',
   kn: 'ಕನ್ನಡ (Kannada)',
 };
 
@@ -38,6 +41,56 @@ export const STATUS_NOTICES: Record<
       headline: 'This booking has been cancelled.',
       description:
         'The reserved time slot has been released back to the public availability calendar.',
+    },
+  },
+  hi: {
+    PENDING: {
+      label: 'समीक्षाधीन',
+      headline: 'आपका अनुरोध नगर सुविधा स्टाफ की समीक्षा की प्रतीक्षा कर रहा है।',
+      description:
+        'स्टाफ द्वारा समीक्षा और स्वीकृति मिलने तक लंबित अनुरोध कैलेंडर स्लॉट को ब्लॉक नहीं करते हैं।',
+    },
+    APPROVED: {
+      label: 'स्वीकृत और पुष्ट',
+      headline: 'आपकी बुकिंग सुविधा अनुसूची पर पुष्ट हो गई है।',
+      description:
+        'पहुंचने पर अपना बुकिंग संदर्भ नंबर और फोटो पहचान पत्र प्रस्तुत करें। भुगतान और प्रवेश निर्देश देखें।',
+    },
+    REJECTED: {
+      label: 'अस्वीकृत',
+      headline: 'यह बुकिंग अनुरोध स्वीकृत नहीं किया गया।',
+      description:
+        'विवरण के लिए प्रशासनिक निर्णय नोट्स देखें या कोई अन्य तिथि या हॉल चुनें।',
+    },
+    CANCELLED: {
+      label: 'रद्द',
+      headline: 'यह बुकिंग रद्द कर दी गई है।',
+      description: 'आरक्षित समय स्लॉट सार्वजनिक उपलब्धता कैलेंडर में वापस जारी कर दिया गया है।',
+    },
+  },
+  mr: {
+    PENDING: {
+      label: 'पुनरावलोकन प्रलंबित',
+      headline: 'तुमची विनंती महापालिका सुविधा कर्मचाऱ्यांच्या पुनरावलोकनाच्या प्रतीक्षेत आहे.',
+      description:
+        'कर्मचाऱ्यांनी तपासून मंजूर करेपर्यंत प्रलंबित विनंत्या कॅलेंडर स्लॉट अडवत नाहीत.',
+    },
+    APPROVED: {
+      label: 'मंजूर आणि निश्चित',
+      headline: 'तुमची बुकिंग सुविधा वेळापत्रकावर निश्चित झाली आहे.',
+      description:
+        'आल्यावर तुमचा बुकिंग संदर्भ क्रमांक आणि फोटो ओळखपत्र सादर करा. पेमेंट आणि प्रवेश सूचना पहा.',
+    },
+    REJECTED: {
+      label: 'नाकारले',
+      headline: 'ही बुकिंग विनंती मंजूर करण्यात आली नाही.',
+      description:
+        'तपशीलांसाठी प्रशासकीय निर्णय टिपा पहा किंवा दुसरी तारीख किंवा सभागृह निवडा.',
+    },
+    CANCELLED: {
+      label: 'रद्द',
+      headline: 'ही बुकिंग रद्द करण्यात आली आहे.',
+      description: 'आरक्षित वेळ स्लॉट सार्वजनिक उपलब्धता कॅलेंडरवर पुन्हा खुला करण्यात आला आहे.',
     },
   },
   kn: {
@@ -99,6 +152,40 @@ export const PAYMENT_INSTRUCTIONS: Record<
     payBalanceLabel: 'Pay Balance',
     payDepositLabel: 'Pay Deposit',
   },
+  hi: {
+    depositTitle: 'वापसी योग्य सुरक्षा जमा',
+    requiredDepositLabel: 'आवश्यक जमा राशि',
+    paymentDeadlineLabel: 'भुगतान की अंतिम तिथि',
+    deadlinePassedWarning: 'अंतिम तिथि बीत चुकी है — रद्दीकरण से बचने के लिए तुरंत भुगतान करें',
+    paymentTermsSummary:
+      'अपनी स्वीकृत बुकिंग को सक्रिय रखने के लिए भुगतान की अंतिम तिथि से पहले किराया शुल्क और 25% वापसी योग्य सुरक्षा जमा (न्यूनतम ₹500) का भुगतान करें।',
+    refundConditionsTitle: 'जमा वापसी की शर्तें',
+    refundConditions: [
+      'कार्यक्रम के बाद बिना किसी क्षति के स्वच्छ निरीक्षण पूर्ण होने पर पूरी जमा राशि वापस कर दी जाती है।',
+      'कार्यक्रम पूर्व चेक-इन के समय दर्ज पुरानी क्षति की कटौती नहीं की जाएगी।',
+      'किसी भी मरम्मत या अतिरिक्त सफाई शुल्क को सूचीबद्ध करके शेष राशि वापस की जाएगी।',
+      'कार्यक्रम शुरू होने से कम से कम 24 घंटे पहले स्वीकृत रद्दीकरण पर पूर्ण जमा वापसी लागू होती है।',
+    ],
+    payBalanceLabel: 'शेष राशि भुगतान करें',
+    payDepositLabel: 'जमा राशि भुगतान करें',
+  },
+  mr: {
+    depositTitle: 'परत करण्यायोग्य सुरक्षा ठेव',
+    requiredDepositLabel: 'आवश्यक ठेव रक्कम',
+    paymentDeadlineLabel: 'पेमेंटची अंतिम तारीख',
+    deadlinePassedWarning: 'अंतिम तारीख उलटली आहे — रद्दीकरण टाळण्यासाठी त्वरित पेमेंट करा',
+    paymentTermsSummary:
+      'तुमची मंजूर बुकिंग सक्रिय ठेवण्यासाठी पेमेंटच्या अंतिम तारखेपूर्वी भाडे शुल्क आणि 25% परत करण्यायोग्य सुरक्षा ठेव (किमान ₹500) भरा.',
+    refundConditionsTitle: 'ठेव परताव्याच्या अटी',
+    refundConditions: [
+      'कार्यक्रमानंतर कोणत्याही नुकसानीशिवाय स्वच्छ तपासणी पूर्ण झाल्यावर संपूर्ण ठेव परत केली जाते.',
+      'कार्यक्रमापूर्वीच्या चेक-इनवेळी नोंदवलेल्या आधीच्या नुकसानीची कपात केली जाणार नाही.',
+      'कोणत्याही दुरुस्ती किंवा अतिरिक्त स्वच्छता शुल्काची नोंद करून उर्वरित रक्कम परत केली जाईल.',
+      'कार्यक्रम सुरू होण्यापूर्वी किमान 24 तास आधी मंजूर झालेल्या रद्दीकरणावर पूर्ण ठेव परत मिळते.',
+    ],
+    payBalanceLabel: 'शिल्लक रक्कम भरा',
+    payDepositLabel: 'ठेव रक्कम भरा',
+  },
   kn: {
     depositTitle: 'ಮರುಪಾವತಿಸಬಹುದಾದ ಭದ್ರತಾ ಠೇವಣಿ',
     requiredDepositLabel: 'ಅಗತ್ಯವಿರುವ ಠೇವಣಿ',
@@ -128,6 +215,14 @@ export const VENUE_POLICY_UI: Record<
   en: {
     sectionHeading: 'Facility Usage Guidelines & Municipal Policies',
     policyNote: 'All bookings are subject to municipal facility guidelines and safety regulations.',
+  },
+  hi: {
+    sectionHeading: 'सुविधा उपयोग दिशानिर्देश और नगर नीतियां',
+    policyNote: 'सभी बुकिंग नगर सुविधा दिशानिर्देशों और सुरक्षा नियमों के अधीन हैं।',
+  },
+  mr: {
+    sectionHeading: 'सुविधा वापर मार्गदर्शक तत्त्वे आणि महापालिका धोरणे',
+    policyNote: 'सर्व बुकिंग महापालिका सुविधा मार्गदर्शक तत्त्वे आणि सुरक्षा नियमांच्या अधीन आहेत.',
   },
   kn: {
     sectionHeading: 'ಸೌಲಭ್ಯ ಬಳಕೆ ಮಾರ್ಗಸೂಚಿಗಳು ಮತ್ತು ಪುರಸಭೆ ನೀತಿಗಳು',
@@ -182,6 +277,8 @@ export function translateVenuePolicy(rule: string, lang: AppLanguage): string {
 
 export const SUBMISSION_API_MESSAGES: Record<AppLanguage, string> = {
   en: 'Booking request successfully submitted. It is now queued for municipal facility review.',
+  hi: 'बुकिंग अनुरोध सफलतापूर्वक सबमिट हो गया है। यह अब नगर सुविधा समीक्षा के लिए कतारबद्ध है।',
+  mr: 'बुकिंग विनंती यशस्वीरित्या सबमिट झाली आहे. ती आता महापालिका सुविधा पुनरावलोकनासाठी रांगेत आहे.',
   kn: 'ಬುಕಿಂಗ್ ವಿನಂತಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಸಲ್ಲಿಸಲಾಗಿದೆ. ಇದು ಈಗ ನಗರ ಸೌಲಭ್ಯ ಪರಿಶೀಲನೆಗಾಗಿ ಸರದಿಯಲ್ಲಿದೆ.',
 };
 

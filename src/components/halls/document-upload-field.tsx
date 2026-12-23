@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Upload, FileText, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { UploadedBookingDocument } from '@/types';
+import { EventDocumentRequirement, UploadedBookingDocument } from '@/types';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_FILES = 3;
@@ -16,13 +16,44 @@ const ALLOWED_TYPES = new Set([
 interface DocumentUploadFieldProps {
   documents: UploadedBookingDocument[];
   onChange: (docs: UploadedBookingDocument[]) => void;
+  eventType?: string;
 }
 
-export function DocumentUploadField({ documents, onChange }: DocumentUploadFieldProps) {
+export function DocumentUploadField({
+  documents,
+  onChange,
+  eventType,
+}: DocumentUploadFieldProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [uploadProgress, setUploadProgress] = React.useState<number | null>(null);
   const [uploadingName, setUploadingName] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [rawRequirements, setRawRequirements] = React.useState<EventDocumentRequirement[]>([]);
+  const [selectedRequirement, setSelectedRequirement] = React.useState<string>('');
+  const requirements = eventType ? rawRequirements : [];
+
+  React.useEffect(() => {
+    if (!eventType) return;
+    let active = true;
+    fetch(`/api/document-requirements?eventType=${encodeURIComponent(eventType)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.requirements)) {
+          setRawRequirements(data.requirements);
+          if (data.requirements[0]?.documentName) {
+            setSelectedRequirement(data.requirements[0].documentName);
+          } else {
+            setSelectedRequirement('');
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [eventType]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -47,6 +78,9 @@ export function DocumentUploadField({ documents, onChange }: DocumentUploadField
 
     const formData = new FormData();
     formData.append('file', file);
+    if (selectedRequirement) {
+      formData.append('requirementLabel', selectedRequirement);
+    }
 
     setUploadingName(file.name);
     setUploadProgress(0);
@@ -94,12 +128,59 @@ export function DocumentUploadField({ documents, onChange }: DocumentUploadField
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <label className="block text-xs font-semibold text-[#1C1917]">
-          Supporting Documents (Optional — Permits / Organization ID)
+          {requirements.some((r) => r.isRequired)
+            ? 'Required & Supporting Documents'
+            : 'Supporting Documents (Optional — Permits / Organization ID)'}
         </label>
         <span className="text-[11px] text-[#8A8275]">
           PDF, JPG, PNG, WEBP • Max 5 MB each ({documents.length}/{MAX_FILES})
         </span>
       </div>
+
+      {requirements.length > 0 && (
+        <div className="p-3 rounded-md bg-[#FBF9F5] border border-[#E5DFD5] space-y-1.5 text-xs">
+          <div className="font-semibold text-[#1C1917]">
+            Configured Documents for {eventType}:
+          </div>
+          <ul className="space-y-1">
+            {requirements.map((req) => (
+              <li key={req.id} className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#47433E]">
+                  <strong>{req.documentName}</strong>
+                  {req.description ? ` — ${req.description}` : ''}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                    req.isRequired
+                      ? 'bg-[#FAEEE8] text-[#C85A32] border border-[#F1CEBF]'
+                      : 'bg-white text-[#615B52] border border-[#E5DFD5]'
+                  }`}
+                >
+                  {req.isRequired ? 'Required' : 'Optional'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="pt-1 flex items-center gap-2">
+            <label htmlFor="doc-req-label" className="text-[11px] font-semibold text-[#47433E]">
+              Document Type:
+            </label>
+            <select
+              id="doc-req-label"
+              value={selectedRequirement}
+              onChange={(e) => setSelectedRequirement(e.target.value)}
+              className="h-7 px-2 rounded border border-[#D8CBB8] bg-white text-[11px]"
+            >
+              {requirements.map((r) => (
+                <option key={r.id} value={r.documentName}>
+                  {r.documentName}
+                </option>
+              ))}
+              <option value="Supporting Document">Other Supporting Document</option>
+            </select>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-lg border border-dashed border-[#CDC5B7] bg-[#FBF9F5] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="text-xs text-[#615B52]">

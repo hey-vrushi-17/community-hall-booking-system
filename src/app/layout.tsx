@@ -6,7 +6,7 @@ import { CivicFooter } from '@/components/layout/civic-footer';
 import { CookieConsentBanner } from '@/components/compliance/cookie-consent-banner';
 import { HallAssistantWidget } from '@/components/chat/hall-assistant-widget';
 import { LanguageProvider } from '@/lib/i18n/language-context';
-import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
+import { Plus_Jakarta_Sans, Fraunces, Noto_Sans_Devanagari } from "next/font/google";
 import { cn } from "@/lib/utils";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -18,6 +18,12 @@ const fraunces = Fraunces({
   subsets: ['latin'],
   variable: '--font-display',
   weight: ['500', '600', '700'],
+});
+
+const notoDevanagari = Noto_Sans_Devanagari({
+  subsets: ['devanagari', 'latin'],
+  variable: '--font-devanagari',
+  weight: ['400', '500', '600', '700'],
 });
 
 export const metadata: Metadata = {
@@ -38,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-type="place" className={cn("font-sans", plusJakarta.variable, fraunces.variable)}>
+    <html lang="en" data-type="place" className={cn("font-sans", plusJakarta.variable, fraunces.variable, notoDevanagari.variable)}>
       <head>
         <meta name="page-type" content="place" />
         <meta name="site-kind" content="other" />

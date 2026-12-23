@@ -67,6 +67,7 @@ export function StandaloneBookingForm({
     startTime: initialStartTime || initialDraft?.startTime || resolvedDefaultHall?.operatingHours?.open || '10:00',
     endTime: initialEndTime || initialDraft?.endTime || '14:00',
     specialRequests: initialDraft?.specialRequests || '',
+    accessibilityRequest: '',
     agreeToTerms: false,
     marketingOptIn: false,
   });
@@ -188,15 +189,23 @@ export function StandaloneBookingForm({
   const requesterOrg = formData.requesterOrg ?? user?.profile.organization ?? '';
 
   const selectedHall = halls.find((h) => h.id === formData.hallId) || defaultHall;
+  const combinedMultiCapacity = React.useMemo(() => {
+    const uniqueHallCaps = new Map<string, number>();
+    for (const s of multiSlots) {
+      const h = halls.find((item) => item.id === s.hallId);
+      if (h) uniqueHallCaps.set(h.id, h.capacity);
+    }
+    return Array.from(uniqueHallCaps.values()).reduce((sum, cap) => sum + cap, 0);
+  }, [multiSlots, halls]);
+
   const effectiveCapacityLimit = React.useMemo(() => {
     if (bookingMode === 'MULTI') {
-      const caps = multiSlots
-        .map((s) => halls.find((h) => h.id === s.hallId)?.capacity)
-        .filter((c): c is number => typeof c === 'number');
-      return caps.length > 0 ? Math.min(...caps) : selectedHall?.capacity || 2000;
+      return combinedMultiCapacity > 0
+        ? combinedMultiCapacity
+        : selectedHall?.capacity || 2000;
     }
     return selectedHall?.capacity || 2000;
-  }, [bookingMode, multiSlots, halls, selectedHall]);
+  }, [bookingMode, combinedMultiCapacity, selectedHall]);
   const isOverCapacity = Number(formData.expectedAttendees) > effectiveCapacityLimit;
   const availableLayouts = React.useMemo(
     () => (selectedHall ? getAvailableRoomLayoutsForHall(selectedHall) : []),
@@ -525,6 +534,7 @@ export function StandaloneBookingForm({
           requesterOrg,
           expectedAttendees: Number(formData.expectedAttendees),
           estimatedTotal: feeSummary?.estimatedTotalDueOnApproval,
+          accessibilityRequest: formData.accessibilityRequest,
           roomLayout,
           setupMinutes,
           cleanupMinutes,
@@ -1292,10 +1302,37 @@ export function StandaloneBookingForm({
           name="specialRequests"
           value={formData.specialRequests}
           onChange={handleChange}
-          placeholder="Microphone setup, stage chairs, accessibility accommodations..."
+          placeholder="Microphone setup, stage chairs, seating arrangements..."
         />
 
-        <DocumentUploadField documents={documents} onChange={setDocuments} />
+        <div className="p-3.5 rounded-md border border-[#CDE3D5] bg-[#EBF3EE]/40 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="accessibility-request-input"
+              className="text-xs font-semibold text-[#1C1917]"
+            >
+              Accessibility &amp; Accommodation Arrangements (Optional)
+            </label>
+            <span className="text-[11px] font-medium text-[#1A3B2B] bg-white px-2 py-0.5 rounded border border-[#CDE3D5]">
+              Private — Visible Only to Authorized Staff
+            </span>
+          </div>
+          <textarea
+            id="accessibility-request-input"
+            name="accessibilityRequest"
+            rows={2}
+            value={formData.accessibilityRequest}
+            onChange={handleChange}
+            placeholder="E.g. portable ramp placement, reserved accessible parking bay, ground-floor access, sign-language interpreter space..."
+            className="w-full rounded-md border border-[#D8CBB8] bg-white px-3 py-2 text-xs text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#1A3B2B]/20 focus:border-[#1A3B2B]"
+          />
+        </div>
+
+        <DocumentUploadField
+          documents={documents}
+          onChange={setDocuments}
+          eventType={formData.eventType}
+        />
 
         <div className="p-3.5 rounded-md border border-[#E5DFD5] bg-[#FBF9F5] grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -1397,7 +1434,11 @@ export function StandaloneBookingForm({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#E5DFD5] text-[#615B52]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-[#E5DFD5] text-[#615B52]">
+            <div>
+              Combined Capacity:{' '}
+              <strong className="text-[#1C1917]">{combinedMultiCapacity.toLocaleString('en-IN')} guests</strong>
+            </div>
             <div>
               Combined Base Rental:{' '}
               <strong className="text-[#1C1917]">₹{combinedMultiTotals.base.toLocaleString('en-IN')}</strong>

@@ -62,26 +62,26 @@ export function CivicHeader() {
           </div>
           <div className="hidden sm:flex items-center gap-4 text-[11px] text-[#D8D1C5]">
             <div className="inline-flex items-center rounded border border-white/20 overflow-hidden" role="group" aria-label="Language selection">
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                aria-pressed={lang === 'en'}
-                className={`px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                  lang === 'en' ? 'bg-white text-[#18283E]' : 'text-white/80 hover:text-white'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('kn')}
-                aria-pressed={lang === 'kn'}
-                className={`px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                  lang === 'kn' ? 'bg-white text-[#18283E]' : 'text-white/80 hover:text-white'
-                }`}
-              >
-                ಕನ್ನಡ
-              </button>
+              {(
+                [
+                  { code: 'en', label: 'EN' },
+                  { code: 'hi', label: 'हिन्दी' },
+                  { code: 'mr', label: 'मराठी' },
+                  { code: 'kn', label: 'ಕನ್ನಡ' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => setLang(item.code)}
+                  aria-pressed={lang === item.code}
+                  className={`px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                    lang === item.code ? 'bg-white text-[#18283E]' : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
             <Link href="/admin" className="text-white hover:text-[#9DD4AE] transition-colors font-semibold">
               {t('staffPortal')}
@@ -247,26 +247,26 @@ export function CivicHeader() {
           {/* Mobile Language & Utility Links */}
           <div className="pt-2 border-t border-[#E5DFD5] flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="inline-flex items-center rounded border border-[#CDC5B7] bg-white overflow-hidden" role="group" aria-label="Language selection">
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                aria-pressed={lang === 'en'}
-                className={`px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  lang === 'en' ? 'bg-[#1A3B2B] text-white' : 'text-[#615B52] hover:text-[#1C1917]'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('kn')}
-                aria-pressed={lang === 'kn'}
-                className={`px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  lang === 'kn' ? 'bg-[#1A3B2B] text-white' : 'text-[#615B52] hover:text-[#1C1917]'
-                }`}
-              >
-                ಕನ್ನಡ
-              </button>
+              {(
+                [
+                  { code: 'en', label: 'EN' },
+                  { code: 'hi', label: 'हिन्दी' },
+                  { code: 'mr', label: 'मराठी' },
+                  { code: 'kn', label: 'ಕನ್ನಡ' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => setLang(item.code)}
+                  aria-pressed={lang === item.code}
+                  className={`px-2 py-1 text-xs font-semibold transition-colors ${
+                    lang === item.code ? 'bg-[#1A3B2B] text-white' : 'text-[#615B52] hover:text-[#1C1917]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
             <div className="flex items-center gap-3 font-semibold">
               <Link

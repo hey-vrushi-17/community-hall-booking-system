@@ -6,11 +6,17 @@ import { getBookingById } from '@/lib/services/booking-store';
 import { getHallById } from '@/lib/services/hall-service';
 import { confirmProviderPayment } from '@/lib/services/payment-store';
 import { sendBookingReceiptEmail } from '@/lib/services/email-service';
+import {
+  fetchRazorpayOrder,
+  isRazorpayConfigured,
+  verifyRazorpayPaymentSignature,
+} from '@/lib/services/razorpay-service';
 
 export async function POST(request: NextRequest) {
   try {
+    const razorpayReady = isRazorpayConfigured();
     const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
-    if (!stripeKey) {
+    if (!razorpayReady && !stripeKey) {
       return NextResponse.json(
         { error: 'Payment provider is not configured on the server.' },
         { status: 503 }
@@ -26,8 +32,60 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+
+    if (body.provider === 'razorpay' && razorpayReady) {
+      const bookingId = typeof body.bookingId === 'string' ? body.bookingId.trim() : '';
+      const orderId = typeof body.razorpayOrderId === 'string' ? body.razorpayOrderId.trim() : '';
+      const paymentId = typeof body.razorpayPaymentId === 'string' ? body.razorpayPaymentId.trim() : '';
+      const signature = typeof body.razorpaySignature === 'string' ? body.razorpaySignature.trim() : '';
+
+      if (!bookingId || !orderId || !paymentId || !signature) {
+        return NextResponse.json(
+          { error: 'Missing Razorpay verification fields.' },
+          { status: 422 }
+        );
+      }
+
+      const validSig = verifyRazorpayPaymentSignature({ orderId, paymentId, signature });
+      if (!validSig) {
+        return NextResponse.json(
+          { confirmed: false, error: 'Invalid Razorpay payment signature.' },
+          { status: 400 }
+        );
+      }
+
+      const booking = await getBookingById(bookingId);
+      if (!booking) {
+        return NextResponse.json({ error: 'Booking not found.' }, { status: 404 });
+      }
+
+      const order = await fetchRazorpayOrder(orderId);
+      const paidRupees = Math.round(order.amount / 100);
+      const hall = await getHallById(booking.hallId);
+
+      const { record, newlyConfirmed } = await confirmProviderPayment({
+        booking,
+        hall,
+        paidDelta: paidRupees,
+        paymentIntentId: paymentId,
+        sessionId: orderId,
+        paymentMethod: 'Razorpay Online (INR)',
+        provider: 'razorpay',
+      });
+
+      if (newlyConfirmed) {
+        await sendBookingReceiptEmail(booking, hall, undefined, record);
+      }
+
+      return NextResponse.json({
+        confirmed: true,
+        payment: record,
+        message: `Razorpay payment of ₹${paidRupees.toLocaleString('en-IN')} confirmed for ${booking.referenceNumber}.`,
+      });
+    }
+
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
-    if (!sessionId) {
+    if (!sessionId || !stripeKey) {
       return NextResponse.json({ error: 'sessionId is required.' }, { status: 422 });
     }
 

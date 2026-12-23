@@ -281,18 +281,20 @@ export async function recordCheckoutInitiated(params: {
   booking: Booking;
   hall?: Hall | null;
   sessionId: string;
+  provider?: 'razorpay' | 'stripe';
 }): Promise<BookingPaymentRecord> {
   const current = await getPaymentForBooking(params.booking, params.hall);
+  const provider = params.provider || 'stripe';
   const updated: BookingPaymentRecord = {
     ...current,
-    provider: 'stripe',
+    provider,
     providerSessionId: params.sessionId,
     updatedAt: new Date().toISOString(),
   };
   return savePaymentRecord(
     updated,
     'PAYMENT_CHECKOUT_INITIATED',
-    `Stripe checkout initiated for ${params.booking.referenceNumber} (unpaid until provider confirmation)`,
+    `${provider === 'razorpay' ? 'Razorpay' : 'Stripe'} checkout initiated for ${params.booking.referenceNumber} (unpaid until provider confirmation)`,
     params.booking.requesterEmail
   );
 }
@@ -304,6 +306,7 @@ export async function confirmProviderPayment(params: {
   paymentIntentId: string;
   sessionId: string;
   paymentMethod?: string;
+  provider?: 'razorpay' | 'stripe';
 }): Promise<{ record: BookingPaymentRecord; newlyConfirmed: boolean }> {
   const current = await getPaymentForBooking(params.booking, params.hall);
 
@@ -315,6 +318,7 @@ export async function confirmProviderPayment(params: {
     return { record: current, newlyConfirmed: false };
   }
 
+  const provider = params.provider || 'stripe';
   const nextPaid = Math.min(current.totalAmount, current.amountPaid + Math.max(0, params.paidDelta));
   const nextBalance = Math.max(0, current.totalAmount - nextPaid);
   const nextStatus: BookingPaymentStatus =
@@ -326,8 +330,10 @@ export async function confirmProviderPayment(params: {
     amountPaid: nextPaid,
     balanceDue: nextBalance,
     paymentStatus: nextStatus,
-    paymentMethod: params.paymentMethod || 'Stripe Online Payment',
-    provider: 'stripe',
+    paymentMethod:
+      params.paymentMethod ||
+      (provider === 'razorpay' ? 'Razorpay Online Payment' : 'Stripe Online Payment'),
+    provider,
     providerSessionId: params.sessionId,
     providerPaymentIntentId: params.paymentIntentId,
     paidAt: nowIso,
@@ -337,7 +343,7 @@ export async function confirmProviderPayment(params: {
   const saved = await savePaymentRecord(
     updated,
     'PAYMENT_CONFIRMED',
-    `Provider confirmed payment of Rs. ${params.paidDelta} for ${params.booking.referenceNumber} (${nextStatus})`,
+    `${provider === 'razorpay' ? 'Razorpay' : 'Stripe'} confirmed payment of Rs. ${params.paidDelta} for ${params.booking.referenceNumber} (${nextStatus})`,
     params.booking.requesterEmail
   );
   return { record: saved, newlyConfirmed: true };
@@ -350,12 +356,14 @@ export async function recordProviderRefund(params: {
   refundId: string;
   reason: string;
   actorEmail: string;
+  provider?: 'razorpay' | 'stripe';
 }): Promise<BookingPaymentRecord> {
   const current = await getPaymentForBooking(params.booking, params.hall);
   const nextRefunded = Math.min(current.amountPaid, current.refundedAmount + params.refundAmount);
   const nextStatus: BookingPaymentStatus =
     nextRefunded >= current.amountPaid ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
   const nowIso = new Date().toISOString();
+  const providerLabel = params.provider === 'razorpay' ? 'Razorpay' : 'Stripe';
 
   const updated: BookingPaymentRecord = {
     ...current,
@@ -369,7 +377,50 @@ export async function recordProviderRefund(params: {
   return savePaymentRecord(
     updated,
     'PAYMENT_REFUNDED',
-    `Refund of Rs. ${params.refundAmount} confirmed by Stripe for ${params.booking.referenceNumber} (${nextStatus}) — ${params.reason}`,
+    `Refund of Rs. ${params.refundAmount} confirmed by ${providerLabel} for ${params.booking.referenceNumber} (${nextStatus}) — ${params.reason}`,
     params.actorEmail
   );
+}
+
+export async function listAllPayments(): Promise<BookingPaymentRecord[]> {
+  if (isSupabaseConfigured()) {
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      const { data, error } = await adminClient
+        .from('booking_payments')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (!error && Array.isArray(data)) {
+        return (data as unknown as DatabasePaymentRow[]).map(mapPaymentRow);
+      }
+      if (error && !isMissingTableError(error)) {
+        console.error('Failed to list booking payments:', error);
+      }
+    }
+  }
+  const map = await reconstructPaymentsFromAuditLogs();
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+export async function recordFailedPayment(params: {
+  bookingId: string;
+  bookingReference: string;
+  provider: 'razorpay' | 'stripe';
+  paymentId: string;
+  reason: string;
+}) {
+  await bookingStore.recordAuditEvent({
+    actorEmail: 'payment-webhook@civic.local',
+    action: 'PAYMENT_FAILED',
+    entityType: 'Payment',
+    entityId: params.bookingId,
+    summary: `${params.provider === 'razorpay' ? 'Razorpay' : 'Stripe'} payment failed for ${params.bookingReference} (${params.paymentId}): ${params.reason}`,
+    metadata: {
+      provider: params.provider,
+      paymentId: params.paymentId,
+      reason: params.reason,
+    },
+  });
 }

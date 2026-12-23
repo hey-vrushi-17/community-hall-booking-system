@@ -129,22 +129,16 @@ export function buildOutlookCalendarUrl(
   return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
 }
 
-export function generateIcsContent(
+function buildVEventLines(
   booking: Booking,
+  dtStamp: string,
   hallAddress?: string | null
-): string {
+): string[] {
   const details = buildCalendarEventDetails(booking, hallAddress);
-  const dtStamp = formatUtcCompactForCalendar(new Date().toISOString());
   const dtStart = formatUtcCompactForCalendar(booking.startTime);
   const dtEnd = formatUtcCompactForCalendar(booking.endTime);
 
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//CivicSpaces//Community Hall Booking//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-    `X-WR-TIMEZONE:${APP_TIMEZONE}`,
+  return [
     'BEGIN:VEVENT',
     `UID:${booking.referenceNumber}@civicspaces.local`,
     `DTSTAMP:${dtStamp}`,
@@ -155,6 +149,46 @@ export function generateIcsContent(
     `DESCRIPTION:${escapeIcsText(details.description)}`,
     'STATUS:CONFIRMED',
     'END:VEVENT',
+  ];
+}
+
+export function generateIcsContent(
+  booking: Booking,
+  hallAddress?: string | null
+): string {
+  const dtStamp = formatUtcCompactForCalendar(new Date().toISOString());
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//CivicSpaces//Community Hall Booking//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-TIMEZONE:${APP_TIMEZONE}`,
+    ...buildVEventLines(booking, dtStamp, hallAddress),
+    'END:VCALENDAR',
+  ];
+
+  return lines.join('\r\n');
+}
+
+export function generateMultiEventIcsContent(
+  bookings: Booking[],
+  hallAddresses: Record<string, string | undefined> = {}
+): string {
+  const dtStamp = formatUtcCompactForCalendar(new Date().toISOString());
+  const eventLines = bookings.flatMap((booking) =>
+    buildVEventLines(booking, dtStamp, hallAddresses[booking.hallId])
+  );
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//CivicSpaces//Community Hall Schedule//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-TIMEZONE:${APP_TIMEZONE}`,
+    ...eventLines,
     'END:VCALENDAR',
   ];
 
